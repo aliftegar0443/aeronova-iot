@@ -1,0 +1,32 @@
+.aeronova-logo {
+    display: block;
+    flex: 0 0 auto;
+}
+
+.aeronova-logo__rotor {
+    transform-box: fill-box;
+    transform-origin: center;
+    transition: transform 700ms ease-in-out;
+}
+
+.aeronova-logo:hover .aeronova-logo__rotor {
+    transform: rotate(180deg);
+}
+
+.aeronova-logo--spinning .aeronova-logo__rotor {
+    animation: aeronova-logo-spin 18s linear infinite;
+}
+
+@keyframes aeronova-logo-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .aeronova-logo__rotor,
+    .aeronova-logo--spinning .aeronova-logo__rotor {
+        animation: none !important;
+        transition: none !important;
+    }
+}
