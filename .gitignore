@@ -27,6 +27,7 @@
 /bootstrap/cache/*.php
 *.zip
 *.docx
+*.sql
 __pycache__/
 *.py[cod]
 /.claude/
