@@ -80,6 +80,8 @@ it('keeps trial telemetry scoped to an authenticated account', function () {
         ->assertSee('Anda sedang berada di Mode Trial (Pratinjau).')
         ->assertSee('PERANGKAT OFFLINE')
         ->assertSee('trialDeviceApiKey', false)
+        ->assertDontSee('Jarak Pandang')
+        ->assertDontSee('jarak pandang')
         ->assertDontSee('27.5')
         ->assertDontSee('720<small>ADC</small>', false)
         ->assertSee('Pengumuman AeroNova')
@@ -87,18 +89,22 @@ it('keeps trial telemetry scoped to an authenticated account', function () {
         ->assertDontSee('name="relay_status"', false);
 });
 
-it('shows a public news detail and escapes the published content', function () {
+it('renders safe rich text and removes unsafe markup from public news details', function () {
     $author = User::factory()->create();
     $newsEvent = NewsEvent::query()->create([
         'title' => 'Berita <AeroNova>',
         'category' => 'Berita',
-        'content' => '<script>alert(1)</script>',
+        'content' => '<h2 class="ql-align-center" onclick="alert(1)">Berita aman</h2><p><strong>Konten</strong> <a href="javascript:alert(1)">berbahaya</a></p><script>alert(1)</script>',
         'author_id' => $author->id,
     ]);
 
     $this->get(route('news.show', $newsEvent))
         ->assertOk()
         ->assertViewIs('news.show')
-        ->assertSee('&lt;script&gt;alert(1)&lt;/script&gt;', false)
-        ->assertDontSee('<script>alert(1)</script>', false);
+        ->assertSee('<h2 class="ql-align-center">Berita aman</h2>', false)
+        ->assertSee('<strong>Konten</strong>', false)
+        ->assertDontSee('onclick')
+        ->assertDontSee('javascript:')
+        ->assertDontSee('<script>')
+        ->assertDontSee('alert(1)');
 });

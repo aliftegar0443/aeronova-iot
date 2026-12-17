@@ -25,13 +25,18 @@ it('shows the device as offline when no sensor telemetry has been received', fun
 });
 
 it('shows AI air classification on the live monitoring page', function () {
-    $this->actingAs(User::factory()->create())
-        ->get('/monitoring')
-        ->assertOk()
+    $response = $this->actingAs(User::factory()->create())
+        ->get('/monitoring');
+
+    $response->assertOk()
         ->assertViewIs('monitoring')
         ->assertSee('AI Air Quality Classification')
         ->assertSee('id="ml-classification-category"', false)
-        ->assertSee('id="ml-classification-reason"', false);
+        ->assertSee('id="ml-classification-reason"', false)
+        ->assertDontSee('Jarak Pandang')
+        ->assertDontSee('monitor-distance-value');
+
+    expect(substr_count($response->getContent(), 'class="sensor-card glass-panel"'))->toBe(3);
 });
 
 it('shows the cached device name and online status for an interval ended 10 seconds ago', function () {

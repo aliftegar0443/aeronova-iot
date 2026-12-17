@@ -22,11 +22,20 @@ def _load_models() -> tuple[object, dict[str, object], object]:
     if not all(path.is_file() for path in MODEL_PATHS.values()):
         train_models()
 
-    return (
-        joblib.load(MODEL_PATHS["air_classifier"]),
-        joblib.load(MODEL_PATHS["pollution_forecaster"]),
-        joblib.load(MODEL_PATHS["anomaly_detector"]),
-    )
+    air_model = joblib.load(MODEL_PATHS["air_classifier"])
+    forecasters = joblib.load(MODEL_PATHS["pollution_forecaster"])
+    anomaly_model = joblib.load(MODEL_PATHS["anomaly_detector"])
+
+    if (
+        getattr(air_model, "n_features_in_", None) != 3
+        or getattr(anomaly_model, "n_features_in_", None) != 3
+    ):
+        train_models()
+        air_model = joblib.load(MODEL_PATHS["air_classifier"])
+        forecasters = joblib.load(MODEL_PATHS["pollution_forecaster"])
+        anomaly_model = joblib.load(MODEL_PATHS["anomaly_detector"])
+
+    return air_model, forecasters, anomaly_model
 
 
 air_classifier, pollution_forecasters, anomaly_detector = _load_models()
@@ -37,7 +46,6 @@ class SensorReading(BaseModel):
     kadar_asap: float
     suhu: float
     kelembapan: float
-    jarak_pandang: float
 
 
 class HistoryReading(BaseModel):
@@ -96,7 +104,6 @@ def _reading_values(reading: SensorReading) -> list[float]:
         reading.kadar_asap,
         reading.suhu,
         reading.kelembapan,
-        reading.jarak_pandang,
     ]
 
 
@@ -262,9 +269,6 @@ def predict_anomaly_schedule(request: AnomalyRequest) -> AnomalyResponse:
         reasons.append("suhu berada di luar rentang sensor")
     if not 20 <= current.kelembapan <= 95:
         reasons.append("kelembapan berada di luar rentang sensor")
-    if not 2 <= current.jarak_pandang <= 200:
-        reasons.append("jarak berada di luar rentang sensor")
-
     if request.logs:
         previous_levels = [log.kadar_asap for log in request.logs]
         baseline = float(np.median(previous_levels))

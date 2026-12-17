@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\NewsEvent;
 use App\Models\SensorLog;
+use App\Services\NewsContentSanitizer;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -41,23 +42,35 @@ class NewsEventController extends Controller
         ]);
     }
 
-    public function show(NewsEvent $newsEvent): View
+    public function show(NewsEvent $newsEvent, NewsContentSanitizer $sanitizer): View
     {
         $newsEvent->loadMissing('author');
+        $newsEvent->content = $sanitizer->sanitize($newsEvent->content);
 
         return view('news.show', [
             'newsEvent' => $newsEvent,
         ]);
     }
 
-    public function index(): View
+    public function index(NewsContentSanitizer $sanitizer): View
     {
         return view('admin.news.index', [
             'newsEvents' => NewsEvent::query()->with('author')->latest()->paginate(12),
+            'editingNewsEvent' => null,
+            'editorContent' => $sanitizer->sanitize((string) old('content', '')),
         ]);
     }
 
-    public function store(Request $request): RedirectResponse
+    public function edit(NewsEvent $newsEvent, NewsContentSanitizer $sanitizer): View
+    {
+        return view('admin.news.index', [
+            'newsEvents' => NewsEvent::query()->with('author')->latest()->paginate(12),
+            'editingNewsEvent' => $newsEvent,
+            'editorContent' => $sanitizer->sanitize((string) old('content', $newsEvent->content)),
+        ]);
+    }
+
+    public function store(Request $request, NewsContentSanitizer $sanitizer): RedirectResponse
     {
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:255'],
@@ -69,26 +82,11 @@ class NewsEventController extends Controller
             'image_base64.max' => 'Ukuran gambar maksimal 5 MB.',
         ]);
 
+        $validated['content'] = $this->sanitizeContent($validated['content'], $sanitizer);
         $imageBase64 = $validated['image_base64'] ?? null;
         unset($validated['image_base64']);
 
-        $imagePath = null;
-        if (is_string($imageBase64) && $imageBase64 !== '') {
-            $image = $this->decodeImageDataUrl($imageBase64);
-            File::ensureDirectoryExists(public_path('uploads/news'));
-
-            $filename = Str::uuid()->toString().'.'.$image['extension'];
-            $targetPath = public_path('uploads/news/'.$filename);
-            $bytesWritten = file_put_contents($targetPath, $image['contents'], LOCK_EX);
-
-            if ($bytesWritten !== strlen($image['contents'])) {
-                File::delete($targetPath);
-
-                throw new RuntimeException('Gambar berita gagal disimpan ke folder publik.');
-            }
-
-            $imagePath = 'uploads/news/'.$filename;
-        }
+        $imagePath = $this->storeImage($imageBase64);
 
         try {
             NewsEvent::query()->create([
@@ -105,6 +103,49 @@ class NewsEventController extends Controller
         return redirect()
             ->route('admin.news.index')
             ->with('status', 'Berita atau event berhasil dipublikasikan.');
+    }
+
+    public function update(Request $request, NewsEvent $newsEvent, NewsContentSanitizer $sanitizer): RedirectResponse
+    {
+        $validated = $request->validate([
+            'title' => ['required', 'string', 'max:255'],
+            'category' => ['required', Rule::in(['Berita', 'Event'])],
+            'event_date' => ['nullable', 'date'],
+            'image_base64' => ['nullable', 'string', 'max:7000000'],
+            'content' => ['required', 'string'],
+        ], [
+            'image_base64.max' => 'Ukuran gambar maksimal 5 MB.',
+        ]);
+
+        $validated['content'] = $this->sanitizeContent($validated['content'], $sanitizer);
+        $imageBase64 = $validated['image_base64'] ?? null;
+        unset($validated['image_base64']);
+
+        $previousImagePath = $newsEvent->image_path;
+        $newImagePath = $this->storeImage($imageBase64);
+
+        try {
+            $updated = $newsEvent->update([
+                ...$validated,
+                'image_path' => $newImagePath ?? $previousImagePath,
+            ]);
+
+            if (! $updated) {
+                throw new RuntimeException('Berita atau event gagal diperbarui.');
+            }
+        } catch (Throwable $exception) {
+            $this->deleteImageFile($newImagePath);
+
+            throw $exception;
+        }
+
+        if ($newImagePath !== null) {
+            $this->deleteImageFile($previousImagePath);
+        }
+
+        return redirect()
+            ->route('admin.news.index')
+            ->with('status', 'Berita atau event berhasil diperbarui.');
     }
 
     public function destroy(NewsEvent $newsEvent): RedirectResponse
@@ -165,6 +206,41 @@ class NewsEventController extends Controller
             'contents' => $decodedImage,
             'extension' => $extension,
         ];
+    }
+
+    private function sanitizeContent(string $content, NewsContentSanitizer $sanitizer): string
+    {
+        $sanitizedContent = $sanitizer->sanitize($content);
+
+        if (! $sanitizer->hasVisibleText($sanitizedContent)) {
+            throw ValidationException::withMessages([
+                'content' => 'Isi konten wajib diisi.',
+            ]);
+        }
+
+        return $sanitizedContent;
+    }
+
+    private function storeImage(?string $imageBase64): ?string
+    {
+        if ($imageBase64 === null || $imageBase64 === '') {
+            return null;
+        }
+
+        $image = $this->decodeImageDataUrl($imageBase64);
+        File::ensureDirectoryExists(public_path('uploads/news'));
+
+        $filename = Str::uuid()->toString().'.'.$image['extension'];
+        $targetPath = public_path('uploads/news/'.$filename);
+        $bytesWritten = file_put_contents($targetPath, $image['contents'], LOCK_EX);
+
+        if ($bytesWritten !== strlen($image['contents'])) {
+            File::delete($targetPath);
+
+            throw new RuntimeException('Gambar berita gagal disimpan ke folder publik.');
+        }
+
+        return 'uploads/news/'.$filename;
     }
 
     private function deleteImageFile(?string $imagePath): void

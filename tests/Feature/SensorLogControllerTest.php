@@ -60,9 +60,9 @@ describe('monitoring history', function () {
                 'content-disposition',
                 'attachment; filename="Riwayat_Sensor_AeroNova_2026-12-01.csv"',
             )
-            ->assertStreamedContent("\xEF\xBB\xBF".implode('', [
-                "No,\"Waktu Mulai\",\"Waktu Selesai\",\"Durasi (Detik)\",\"Suhu (C)\",\"Kelembapan (%)\",\"Kadar Asap (PPM)\",\"Jarak Pandang (CM)\",\"Status Kipas\"\r\n",
-                "1,\"2026-12-01 10:00:00\",\"2026-12-01 10:10:00\",600,26.5,61.2,870,143,OFF\r\n",
+            ->assertStreamedContent(implode('', [
+                "No,\"Waktu Mulai\",\"Waktu Selesai\",\"Durasi (Detik)\",\"Suhu (C)\",\"Kelembapan (%)\",\"Kadar Asap (PPM)\",\"Status Kipas\"\r\n",
+                "1,\"2026-12-01 10:00:00\",\"2026-12-01 10:10:00\",600,26.5,61.2,870,OFF\r\n",
             ]));
 
         $this->actingAs($user)
@@ -102,10 +102,10 @@ describe('monitoring history', function () {
             ->get('/monitoring/sensor/export')
             ->assertStreamed()
             ->assertDownload('Riwayat_Sensor_AeroNova_Semua.csv')
-            ->assertStreamedContent("\xEF\xBB\xBF".implode('', [
-                "No,\"Waktu Mulai\",\"Waktu Selesai\",\"Durasi (Detik)\",\"Suhu (C)\",\"Kelembapan (%)\",\"Kadar Asap (PPM)\",\"Jarak Pandang (CM)\",\"Status Kipas\"\r\n",
-                "1,\"2026-12-02 10:00:00\",\"2026-12-02 10:10:00\",600,27,62,900,140,ON\r\n",
-                "2,\"2026-12-01 10:00:00\",\"2026-12-01 10:10:00\",600,26.5,61.2,870,143,OFF\r\n",
+            ->assertStreamedContent(implode('', [
+                "No,\"Waktu Mulai\",\"Waktu Selesai\",\"Durasi (Detik)\",\"Suhu (C)\",\"Kelembapan (%)\",\"Kadar Asap (PPM)\",\"Status Kipas\"\r\n",
+                "1,\"2026-12-02 10:00:00\",\"2026-12-02 10:10:00\",600,27,62,900,ON\r\n",
+                "2,\"2026-12-01 10:00:00\",\"2026-12-01 10:10:00\",600,26.5,61.2,870,OFF\r\n",
             ]));
     });
 
@@ -141,7 +141,10 @@ describe('monitoring history', function () {
             ->assertSee('Riwayat Pemantauan Sistem')
             ->assertSee('name="tanggal"', false)
             ->assertSee('Tambah Manual')
+            ->assertSee('monitoring-sensor-grid')
             ->assertSee('DURASI (DETIK)')
+            ->assertDontSee('JARAK (CM)')
+            ->assertDontSee('name="jarak_pandang"', false)
             ->assertSee('<td>30</td>', false)
             ->assertSee('STATUS KIPAS')
             ->assertSee('AKSI')
@@ -257,7 +260,6 @@ describe('manual sensor history', function () {
             'suhu' => 26.5,
             'kelembapan' => 61.2,
             'kadar_asap' => 870,
-            'jarak_pandang' => 143,
             'status_kipas' => 'ON',
         ];
 
@@ -270,7 +272,7 @@ describe('manual sensor history', function () {
         $this->assertDatabaseHas('sensor_logs', [
             'temperature' => 26.5,
             'humidity' => 61.2,
-            'distance' => 143,
+            'distance' => 0,
             'gas_level' => 870,
             'relay_status' => true,
             'waktu_mulai' => '2026-12-07 12:55:00',
@@ -300,7 +302,6 @@ describe('manual sensor history', function () {
                 'suhu' => 27,
                 'kelembapan' => 62,
                 'kadar_asap' => 920,
-                'jarak_pandang' => 140,
                 'status_kipas' => 'OFF',
             ])
             ->assertRedirect('/monitoring')
@@ -310,7 +311,7 @@ describe('manual sensor history', function () {
             'id' => $sensorLog->id,
             'temperature' => 27,
             'humidity' => 62,
-            'distance' => 140,
+            'distance' => 0,
             'gas_level' => 920,
             'relay_status' => false,
             'durasi_detik' => 120,
@@ -350,7 +351,6 @@ describe('manual sensor history', function () {
                 'suhu' => 26,
                 'kelembapan' => 50,
                 'kadar_asap' => 500,
-                'jarak_pandang' => 100,
                 'status_kipas' => 'ON',
             ])
             ->assertRedirect('/monitoring')

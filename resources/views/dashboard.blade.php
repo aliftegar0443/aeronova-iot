@@ -47,7 +47,6 @@ body{background:#0b1120;color:#fff;font-family:'Poppins',sans-serif;padding:25px
     <div class="card" id="c-gas"><div class="c-tit" style="color:#facc15;">Polusi Udara (MQ-2)</div><div class="val" id="g">-- ppm</div><div class="st"><span>Status:</span><div class="dot" id="gdot"></div><span id="gst">--</span></div><div class="time">Update: <span class="clk">--</span></div></div>
     <div class="card"><div class="c-tit">Sensor Suhu</div><div class="val" id="t">-- &deg;C</div><div class="st"><span>Status:</span><div class="dot" id="tdot"></div><span id="tst">--</span></div><div class="time">Update: <span class="clk">--</span></div></div>
     <div class="card"><div class="c-tit">Kelembaban</div><div class="val" id="h">-- %</div><div class="st"><span>Status:</span><div class="dot" id="hdot"></div><span id="hst">--</span></div><div class="time">Update: <span class="clk">--</span></div></div>
-    <div class="card"><div class="c-tit">Jarak Pandang</div><div class="val" id="d">-- cm</div><div class="st"><span>Status:</span><div class="dot" id="ddot"></div><span id="dst">--</span></div><div class="time">Update: <span class="clk">--</span></div></div>
     <div class="card" style="grid-column: 1 / -1;"><div class="c-tit">Grafik Fluktuasi Suhu & Kelembaban</div><canvas id="myChart" height="80"></canvas></div>
   </div>
   <button id="tg" class="btn" onclick="T()">MEMUAT DATA...</button>
@@ -76,7 +75,6 @@ function upD(dt){
   
   document.getElementById('t').innerHTML=dt.t+' &deg;C'; 
   document.getElementById('h').innerHTML=dt.h+' %'; 
-  document.getElementById('d').innerHTML=dt.d+' cm'; 
   document.getElementById('g').innerHTML=dt.g;
   
   // CEGAH SPAM GRAFIK: Hanya tambah data jika waktu detik berubah
@@ -100,9 +98,6 @@ function upD(dt){
   if(dt.t < 24) { ts.innerHTML='DINGIN'; ts.style.color=td.style.background='#38bdf8'; } else if(dt.t <= 30) { ts.innerHTML='NORMAL'; ts.style.color=td.style.background='#10b981'; } else { ts.innerHTML='PANAS'; ts.style.color=td.style.background='#ef4444'; }
   let hs=document.getElementById('hst'), hd=document.getElementById('hdot');
   if(dt.h < 40) { hs.innerHTML='KERING'; hs.style.color=hd.style.background='#facc15'; } else if(dt.h <= 70) { hs.innerHTML='NORMAL'; hs.style.color=hd.style.background='#10b981'; } else { hs.innerHTML='LEMBAB'; hs.style.color=hd.style.background='#38bdf8'; }
-  let ds=document.getElementById('dst'), dd=document.getElementById('ddot');
-  if(dt.d <= 2 && dt.d > 0) { ds.innerHTML='BAHAYA'; ds.style.color=dd.style.background='#ef4444'; } else { ds.innerHTML='AMAN'; ds.style.color=dd.style.background='#10b981'; }
-  
   // Render Logs dari Backend
   let lg = document.getElementById('log');
   if(dt.logs && dt.logs.length > 0){

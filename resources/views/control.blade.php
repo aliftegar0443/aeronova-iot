@@ -148,6 +148,39 @@
             font-size: 9px;
             line-height: 1.6;
         }
+
+        .control-log-table-wrap {
+            overflow-x: auto;
+        }
+
+        .control-log-table {
+            width: 100%;
+            min-width: 500px;
+            border-collapse: collapse;
+            text-align: left;
+        }
+
+        .control-log-table th {
+            padding: 10px 12px;
+            color: #94a3b8;
+            font-size: 9px;
+            font-weight: 600;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+        }
+
+        .control-log-table td {
+            padding: 12px;
+            border-top: 1px solid rgba(148, 163, 184, 0.12);
+            color: #cbd5e1;
+            font-size: 10px;
+            white-space: nowrap;
+        }
+
+        .control-log-table-empty {
+            color: #94a3b8 !important;
+            text-align: center;
+        }
     </style>
 @endpush
 
@@ -208,7 +241,7 @@
                     @if (! $isOnline)
                         Perangkat ESP32-S3 terputus — Status mode otomatis tersimpan di chip ESP32 dan akan menyesuaikan otomatis saat terhubung.
                     @elseif ($autoMode)
-                        Aktif — Kipas menyala otomatis jika suhu, kelembaban, polusi, atau jarak melewati batas.
+                        Aktif — Kipas menyala otomatis jika suhu, kelembaban, atau polusi melewati batas.
                     @else
                         Nonaktif — Pemicu otomatis sensor dimatikan (hanya mengikuti tombol manual & jadwal).
                     @endif
@@ -243,10 +276,6 @@
                     <strong>&ge; 1.500 ppm</strong>
                 </div>
                 <div class="control-stat">
-                    <span>Jarak pandang</span>
-                    <strong>&le; 2 cm</strong>
-                </div>
-                <div class="control-stat">
                     <span>Perintah</span>
                     <strong>Relay ESP32</strong>
                 </div>
@@ -259,6 +288,39 @@
         <p>Lima perubahan status terakhir yang tercatat oleh sensor.</p>
         <div class="history-list" id="control-history" aria-live="polite">
             <p class="history-empty">Memuat riwayat aktivitas...</p>
+        </div>
+    </section>
+
+    <section class="history-panel glass-panel">
+        <h2>Riwayat Aktivitas Kendali Kipas Terbaru</h2>
+        <p>Sepuluh perintah kendali terakhir untuk akun Anda.</p>
+        <div class="control-log-table-wrap">
+            <table class="control-log-table">
+                <thead>
+                    <tr>
+                        <th scope="col">Waktu Perintah</th>
+                        <th scope="col">Aksi</th>
+                        <th scope="col">Sumber Pemicu</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @forelse ($controlLogs as $controlLog)
+                        <tr>
+                            <td>
+                                <time datetime="{{ $controlLog->waktu_perintah->toIso8601String() }}">
+                                    {{ $controlLog->waktu_perintah->format('d/m/Y H:i:s') }}
+                                </time>
+                            </td>
+                            <td>{{ $controlLog->aksi_kipas }}</td>
+                            <td>{{ $controlLog->sumber_perintah }}</td>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td class="control-log-table-empty" colspan="3">Belum ada riwayat kendali kipas.</td>
+                        </tr>
+                    @endforelse
+                </tbody>
+            </table>
         </div>
     </section>
 @endsection

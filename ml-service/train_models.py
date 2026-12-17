@@ -44,9 +44,8 @@ def _train_air_classifier(random_state: int) -> RandomForestClassifier:
         smoke = rng.uniform(*smoke_range, sample_count)
         temperature = rng.uniform(*temperature_range, sample_count)
         humidity = rng.uniform(*humidity_range, sample_count)
-        distance = rng.uniform(2, 200, sample_count)
         feature_rows.append(
-            np.column_stack((smoke, temperature, humidity, distance))
+            np.column_stack((smoke, temperature, humidity))
         )
         labels.extend([label] * sample_count)
 
@@ -100,13 +99,11 @@ def _train_anomaly_detector(random_state: int) -> IsolationForest:
     smoke = rng.gamma(shape=2.2, scale=170, size=sample_count)
     temperature = rng.normal(29, 5, sample_count)
     humidity = rng.normal(62, 14, sample_count)
-    distance = rng.uniform(2, 200, sample_count)
     normal_readings = np.column_stack(
         (
             np.clip(smoke, 0, 1800),
             np.clip(temperature, 18, 42),
             np.clip(humidity, 25, 92),
-            distance,
         )
     )
 

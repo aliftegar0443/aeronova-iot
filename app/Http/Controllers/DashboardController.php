@@ -45,7 +45,6 @@ class DashboardController extends Controller
             $sensorLog === null ? [] : [
                 'temperature' => $sensorLog->temperature,
                 'humidity' => $sensorLog->humidity,
-                'distance' => $sensorLog->distance,
                 'gas_level' => $sensorLog->gas_level,
             ],
         ));

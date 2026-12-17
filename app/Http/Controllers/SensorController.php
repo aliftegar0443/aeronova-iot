@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ControlLog;
 use App\Models\SensorLog;
 use App\Models\User;
 use App\Services\AeroNovaMLService;
@@ -28,6 +29,11 @@ class SensorController extends Controller
         return view('control', [
             'isOnline' => $isOnline,
             'autoMode' => (bool) Cache::get($user->deviceCacheKey('esp_live_auto_mode'), true),
+            'controlLogs' => $user->controlLogs()
+                ->latest('waktu_perintah')
+                ->latest('id')
+                ->limit(10)
+                ->get(),
         ]);
     }
 
@@ -39,8 +45,6 @@ class SensorController extends Controller
             'suhu' => ['required_without:t', 'numeric', 'between:-40,125'],
             'h' => ['required_without:kelembapan', 'numeric', 'between:0,100'],
             'kelembapan' => ['required_without:h', 'numeric', 'between:0,100'],
-            'd' => ['required_without:jarak_pandang', 'numeric', 'min:0'],
-            'jarak_pandang' => ['required_without:d', 'numeric', 'min:0'],
             'g' => ['required_without:kadar_asap', 'numeric', 'min:0'],
             'kadar_asap' => ['required_without:g', 'numeric', 'min:0'],
             'r' => ['required_without:status_kipas', 'boolean'],
@@ -66,12 +70,13 @@ class SensorController extends Controller
         $reading = $this->normalizeSensorReading($validated);
 
         $now = now()->startOfSecond();
-        [$sensorLog, $isNewInterval] = DB::transaction(function () use ($deviceUser, $reading, $now): array {
+        [$sensorLog, $isNewInterval, $previousFanStatus] = DB::transaction(function () use ($deviceUser, $reading, $now): array {
             $latest = SensorLog::query()
                 ->where('user_id', $deviceUser->id)
                 ->latestReceived()
                 ->lockForUpdate()
                 ->first();
+            $previousFanStatus = $latest?->relay_status;
             $lastSeen = $latest?->waktu_selesai;
             $canExtendInterval = $latest !== null
                 && $lastSeen !== null
@@ -86,19 +91,19 @@ class SensorController extends Controller
                     'durasi_detik' => max(0, (int) $startTime->diffInSeconds($now)),
                 ])->save();
 
-                return [$latest, false];
+                return [$latest, false, $previousFanStatus];
             }
 
             return [$deviceUser->sensorLogs()->create([
                 'temperature' => $reading['t'],
                 'humidity' => $reading['h'],
-                'distance' => $reading['d'],
+                'distance' => 0,
                 'gas_level' => $reading['g'],
                 'relay_status' => $reading['r'],
                 'waktu_mulai' => $now,
                 'waktu_selesai' => $now,
                 'durasi_detik' => 0,
-            ]), true];
+            ]), true, $previousFanStatus];
         });
 
         $cacheKey = fn (string $key): string => $deviceUser->deviceCacheKey($key);
@@ -124,7 +129,12 @@ class SensorController extends Controller
 
         Cache::put($cacheKey('esp_device_name'), $request->input('device', 'Air Purifier AeroNova v1'), 60);
         Cache::put($cacheKey('esp_hardware'), $request->input('hardware', 'ESP32-S3 Dev Module (Client Mode)'), 60);
-        Cache::put($cacheKey('esp_sensors'), $request->input('sensors', 'DHT11 (Suhu & Kelembaban), HC-SR04 (Jarak), MQ-2 (Gas/Asap), Dual Relay, OLED SSD1306'), 60);
+        $defaultSensors = 'DHT11 (Suhu & Kelembaban), MQ-2 (Gas/Asap), Dual Relay, OLED SSD1306';
+        $activeSensors = array_filter(
+            array_map('trim', explode(',', $validated['sensors'] ?? $defaultSensors)),
+            static fn (string $sensor): bool => ! str_starts_with(strtoupper($sensor), 'HC-SR04'),
+        );
+        Cache::put($cacheKey('esp_sensors'), implode(', ', $activeSensors) ?: $defaultSensors, 60);
 
         // Batasi maksimal 500 data terbaru di database
         $maxRecords = 500;
@@ -144,7 +154,20 @@ class SensorController extends Controller
                 ->delete();
         }
 
-        $fanStatus = $this->desiredFanStatus($deviceUser, $reading, $scheduleCodec);
+        $fanDecision = $this->fanDecision($deviceUser, $reading, $scheduleCodec);
+        $fanStatus = $fanDecision['status'];
+
+        if ($previousFanStatus !== null
+            && $previousFanStatus !== $reading['r']
+            && $fanDecision['source'] !== null
+            && $fanStatus === $reading['r']) {
+            ControlLog::create([
+                'user_id' => $deviceUser->id,
+                'aksi_kipas' => $reading['r'] ? 'AUTO_ON' : 'AUTO_OFF',
+                'sumber_perintah' => $fanDecision['source'],
+                'waktu_perintah' => now(),
+            ]);
+        }
 
         return response()->json([
             'status' => 'ok',
@@ -153,7 +176,12 @@ class SensorController extends Controller
                 ? 'Sensor reading saved.'
                 : 'Sensor reading merged into the active interval.',
             'compressed' => ! $isNewInterval,
-            'data' => $sensorLog,
+            'data' => [
+                ...$sensorLog->makeHidden('distance')->toArray(),
+                'suhu' => $sensorLog->temperature,
+                'kelembapan' => $sensorLog->humidity,
+                'kadar_asap' => $sensorLog->gas_level,
+            ],
         ]);
     }
 
@@ -167,7 +195,7 @@ class SensorController extends Controller
             ->first();
         $lastSeen = $latest?->receivedAt();
         $isOnline = $latest?->isOnline() ?? false;
-        $latestData = $latest?->toArray();
+        $latestData = $latest?->makeHidden('distance')->toArray();
 
         if ($latestData !== null) {
             $latestData['created_at'] = $lastSeen?->toIso8601String();
@@ -188,14 +216,13 @@ class SensorController extends Controller
                 $receivedAt = $log->receivedAt();
 
                 return [
-                    ...$log->toArray(),
+                    ...$log->makeHidden('distance')->toArray(),
                     'created_at' => $receivedAt?->toIso8601String(),
                     'waktu_mulai' => $log->waktu_mulai?->toIso8601String(),
                     'waktu_selesai' => $receivedAt?->toIso8601String(),
                     'durasi_detik' => $log->durasi_detik,
                     't' => $log->temperature,
                     'h' => $log->humidity,
-                    'd' => $log->distance,
                     'g' => $log->gas_level,
                     'r' => (int) $log->relay_status,
                     's' => (int) $log->relay_status,
@@ -206,10 +233,12 @@ class SensorController extends Controller
 
         return response()->json([
             't' => $latest?->temperature ?? 0,
+            'suhu' => $latest?->temperature ?? 0,
             'h' => $latest?->humidity ?? 0,
-            'd' => $latest?->distance ?? 0,
+            'kelembapan' => $latest?->humidity ?? 0,
             'g' => $latest?->gas_level ?? 0,
             'gas_level' => $latest?->gas_level ?? 0,
+            'kadar_asap' => $latest?->gas_level ?? 0,
             'r' => (int) ($latest?->relay_status ?? false),
             'auto_mode' => (bool) Cache::get($cacheKey('esp_live_auto_mode'), true),
             'lv' => $latest?->id ?? 0,
@@ -223,7 +252,7 @@ class SensorController extends Controller
                 ? Cache::get($cacheKey('esp_hardware'), 'ESP32-S3 Dev Module (Client Mode)')
                 : 'Tidak terbaca (Menunggu perangkat terhubung)',
             'active_sensors' => $isOnline
-                ? Cache::get($cacheKey('esp_sensors'), 'DHT11 (Suhu & Kelembaban), HC-SR04 (Jarak), MQ-2 (Gas/Asap), Dual Relay, OLED SSD1306')
+                ? Cache::get($cacheKey('esp_sensors'), 'DHT11 (Suhu & Kelembaban), MQ-2 (Gas/Asap), Dual Relay, OLED SSD1306')
                 : 'Tidak terbaca (Menunggu perangkat terhubung)',
             'latest' => $latestData,
             'logs' => $logs,
@@ -255,7 +284,6 @@ class SensorController extends Controller
             $latest === null ? [] : [
                 'temperature' => $latest->temperature,
                 'humidity' => $latest->humidity,
-                'distance' => $latest->distance,
                 'gas_level' => $latest->gas_level,
             ],
             $recentLogs,
@@ -274,6 +302,12 @@ class SensorController extends Controller
         $deviceUser = $this->deviceUser($request);
 
         Cache::put($deviceUser->deviceCacheKey('relay_command'), $command, 300);
+        ControlLog::create([
+            'user_id' => $deviceUser->id,
+            'aksi_kipas' => $command,
+            'sumber_perintah' => 'manual_web',
+            'waktu_perintah' => now(),
+        ]);
 
         return response()->json([
             'success' => true,
@@ -328,48 +362,53 @@ class SensorController extends Controller
 
     /**
      * @param  array<string, mixed>  $validated
-     * @return array{t: float, h: float, d: int, g: int, r: bool}
+     * @return array{t: float, h: float, g: int, r: bool}
      */
     private function normalizeSensorReading(array $validated): array
     {
         return [
             't' => (float) ($validated['t'] ?? $validated['suhu']),
             'h' => (float) ($validated['h'] ?? $validated['kelembapan']),
-            'd' => (int) round((float) ($validated['d'] ?? $validated['jarak_pandang'])),
             'g' => (int) round((float) ($validated['g'] ?? $validated['kadar_asap'])),
             'r' => (bool) ($validated['r'] ?? $validated['status_kipas']),
         ];
     }
 
     /**
-     * @param  array{t: float, h: float, d: int, g: int, r: bool}  $reading
+     * @param  array{t: float, h: float, g: int, r: bool}  $reading
+     * @return array{status: bool, source: 'otomatis_sensor'|'jadwal'|null}
      */
-    private function desiredFanStatus(User $user, array $reading, ScheduleCompactCodec $scheduleCodec): bool
+    private function fanDecision(User $user, array $reading, ScheduleCompactCodec $scheduleCodec): array
     {
         $relayCommand = Cache::get($user->deviceCacheKey('relay_command'), 'AUTO');
 
         if ($relayCommand === 'ON') {
-            return true;
+            return ['status' => true, 'source' => null];
         }
 
         if ($relayCommand === 'OFF') {
-            return false;
+            return ['status' => false, 'source' => null];
         }
 
         $automaticMode = (bool) Cache::get($user->deviceCacheKey('esp_live_auto_mode'), true);
-        $automaticSafetyStatus = $reading['d'] <= 2 || $reading['g'] > 1500;
+        $automaticSafetyStatus = $reading['t'] >= 32
+            || $reading['h'] >= 75
+            || $reading['g'] > 1500;
 
         if ($automaticMode && $automaticSafetyStatus) {
-            return true;
+            return ['status' => true, 'source' => 'otomatis_sensor'];
         }
 
         $scheduledStatus = $this->scheduledFanStatus($user, $scheduleCodec);
 
         if ($scheduledStatus !== null) {
-            return $scheduledStatus;
+            return ['status' => $scheduledStatus, 'source' => 'jadwal'];
         }
 
-        return $automaticMode ? $automaticSafetyStatus : $reading['r'];
+        return [
+            'status' => $automaticMode ? $automaticSafetyStatus : $reading['r'],
+            'source' => $automaticMode ? 'otomatis_sensor' : null,
+        ];
     }
 
     private function scheduledFanStatus(User $user, ScheduleCompactCodec $scheduleCodec): ?bool
@@ -404,14 +443,13 @@ class SensorController extends Controller
     }
 
     /**
-     * @param  array{t: int|float, h: int|float, d: int, g: int, r: bool|int|string}  $reading
+     * @param  array{t: int|float, h: int|float, g: int, r: bool|int|string}  $reading
      */
     private function matchesDeadband(SensorLog $previous, array $reading): bool
     {
         return abs($previous->gas_level - (int) $reading['g']) <= 2
             && round(abs($previous->temperature - (float) $reading['t']), 6) <= 0.3
             && round(abs($previous->humidity - (float) $reading['h']), 6) <= 1
-            && abs($previous->distance - (int) $reading['d']) <= 2
             && $previous->relay_status === (bool) $reading['r'];
     }
 

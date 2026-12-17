@@ -52,6 +52,11 @@ class User extends Authenticatable
         return $this->hasMany(SensorLog::class);
     }
 
+    public function controlLogs(): HasMany
+    {
+        return $this->hasMany(ControlLog::class);
+    }
+
     public function newsEvents(): HasMany
     {
         return $this->hasMany(NewsEvent::class, 'author_id');

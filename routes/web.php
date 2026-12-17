@@ -48,6 +48,7 @@ Route::middleware('auth')->group(function () {
     Route::put('/monitoring/sensor/{sensorLog}', [SensorLogController::class, 'update'])->name('monitoring.sensors.update');
     Route::delete('/monitoring/sensor/{sensorLog}', [SensorLogController::class, 'destroy'])->name('monitoring.sensors.destroy');
     Route::get('/control', [SensorController::class, 'showControl'])->name('control');
+    Route::get('/kendali', [SensorController::class, 'showControl']);
     Route::post('/control/auto-mode', [SensorController::class, 'toggleAutoMode'])
         ->name('control.auto-mode.toggle');
     Route::get('/analytics', [AnalyticsController::class, 'index'])->name('analytics');
@@ -74,6 +75,8 @@ Route::middleware('auth')->group(function () {
 Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin'])->group(function () {
     Route::get('/news', [NewsEventController::class, 'index'])->name('news.index');
     Route::post('/news', [NewsEventController::class, 'store'])->name('news.store');
+    Route::get('/news/{newsEvent}/edit', [NewsEventController::class, 'edit'])->name('news.edit');
+    Route::put('/news/{newsEvent}', [NewsEventController::class, 'update'])->name('news.update');
     Route::delete('/news/{newsEvent}', [NewsEventController::class, 'destroy'])->name('news.destroy');
 
     Route::get('/users', [UserManagementController::class, 'index'])->name('users.index');

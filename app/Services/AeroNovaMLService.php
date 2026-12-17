@@ -173,9 +173,8 @@ class AeroNovaMLService
         $smoke = $this->number($reading, 'kadar_asap', 'gas_level', 'g');
         $temperature = $this->number($reading, 'suhu', 'temperature', 't');
         $humidity = $this->number($reading, 'kelembapan', 'humidity', 'h');
-        $distance = $this->number($reading, 'jarak_pandang', 'distance', 'd');
 
-        if ($smoke === null || $temperature === null || $humidity === null || $distance === null) {
+        if ($smoke === null || $temperature === null || $humidity === null) {
             return null;
         }
 
@@ -183,7 +182,6 @@ class AeroNovaMLService
             'kadar_asap' => $smoke,
             'suhu' => $temperature,
             'kelembapan' => $humidity,
-            'jarak_pandang' => $distance,
         ];
     }
 
@@ -283,16 +281,15 @@ class AeroNovaMLService
         $smoke = $reading['kadar_asap'];
         $temperature = $reading['suhu'];
         $humidity = $reading['kelembapan'];
-        $distance = $reading['jarak_pandang'];
         $smokeRisk = $smoke / 3000 * 75;
         $temperatureRisk = max(0, ($temperature - 32) * 3);
         $humidityRisk = max(0, $humidity - 75);
         $healthScore = max(0, min(100, 100 - max($smokeRisk, $temperatureRisk, $humidityRisk)));
 
-        if ($smoke >= 1500 || ($smoke >= 1000 && $distance <= 30)) {
+        if ($smoke >= 1500) {
             $category = 'Berbahaya';
             $reason = 'Kadar asap tinggi; aktifkan kipas dan kurangi paparan udara.';
-        } elseif ($smoke >= 600 || $distance <= 10) {
+        } elseif ($smoke >= 600) {
             $category = 'Waspada Asap';
             $reason = 'Kadar asap meningkat; tingkatkan ventilasi dan pantau sensor.';
         } elseif ($temperature >= 32 || $humidity >= 75) {
@@ -444,10 +441,6 @@ class AeroNovaMLService
             if ($current['kelembapan'] < 20 || $current['kelembapan'] > 95) {
                 $reasons[] = 'Kelembapan berada di luar rentang sensor.';
             }
-            if ($current['jarak_pandang'] < 2 || $current['jarak_pandang'] > 200) {
-                $reasons[] = 'Jarak berada di luar rentang sensor.';
-            }
-
             $previousReadings = array_column($logs, 'kadar_asap');
             if ($previousReadings !== []) {
                 sort($previousReadings);

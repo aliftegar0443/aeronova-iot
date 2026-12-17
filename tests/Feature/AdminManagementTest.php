@@ -10,14 +10,38 @@ use Illuminate\Support\Facades\Storage;
 uses(LazilyRefreshDatabase::class);
 
 it('restricts admin pages to authenticated administrators', function () {
+    $author = User::factory()->create();
+    $newsEvent = NewsEvent::query()->create([
+        'title' => 'Berita admin',
+        'category' => 'Berita',
+        'content' => 'Konten.',
+        'author_id' => $author->id,
+    ]);
+
     $this->get('/admin/news')->assertRedirectToRoute('login');
     $this->get('/admin/users')->assertRedirectToRoute('login');
+    $this->get(route('admin.news.edit', $newsEvent))->assertRedirectToRoute('login');
+    $this->put(route('admin.news.update', $newsEvent), [
+        'title' => 'Tidak berwenang',
+        'category' => 'Berita',
+        'content' => 'Konten.',
+    ])->assertRedirectToRoute('login');
 
     $this->actingAs(User::factory()->create())
         ->get('/admin/news')
         ->assertForbidden();
+    $this->get(route('admin.news.edit', $newsEvent))->assertForbidden();
+    $this->put(route('admin.news.update', $newsEvent), [
+        'title' => 'Tidak berwenang',
+        'category' => 'Berita',
+        'content' => 'Konten.',
+    ])->assertForbidden();
 
     $this->get('/admin/users')->assertForbidden();
+    $this->assertDatabaseHas('news_events', [
+        'id' => $newsEvent->id,
+        'title' => 'Berita admin',
+    ]);
 });
 
 it('shows admin navigation and account monitoring statistics', function () {
@@ -67,7 +91,7 @@ it('lets an administrator publish a news event with a public image and delete bo
         'category' => 'Event',
         'event_date' => '2026-12-01',
         'image_base64' => 'data:image/png;base64,'.base64_encode(file_get_contents($image->getPathname())),
-        'content' => 'Temui tim AeroNova pada acara Open Day.',
+        'content' => '<p><strong>Temui tim AeroNova pada acara Open Day.</strong><script>alert(1)</script></p>',
     ])
         ->assertRedirectToRoute('admin.news.index')
         ->assertSessionHas('status');
@@ -77,6 +101,8 @@ it('lets an administrator publish a news event with a public image and delete bo
         ->and($newsEvent->category)->toBe('Event')
         ->and($newsEvent->event_date?->format('Y-m-d'))->toBe('2026-12-01')
         ->and(str_starts_with($newsEvent->image_path, 'uploads/news/'))->toBeTrue();
+    expect($newsEvent->content)->toContain('<strong>Temui tim AeroNova pada acara Open Day.</strong>')
+        ->and($newsEvent->content)->not->toContain('<script>');
     expect(File::exists(public_path($newsEvent->image_path)))->toBeTrue();
 
     $this->get('/admin/news')
@@ -88,6 +114,128 @@ it('lets an administrator publish a news event with a public image and delete bo
 
     $this->assertDatabaseMissing('news_events', ['id' => $newsEvent->id]);
     expect(File::exists(public_path($newsEvent->image_path)))->toBeFalse();
+});
+
+it('lets an administrator edit rich text and keeps the existing cover when no replacement is uploaded', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
+    $image = UploadedFile::fake()->image('existing-cover.png');
+    File::ensureDirectoryExists(public_path('uploads/news'));
+    $imagePath = 'uploads/news/existing-cover.png';
+    File::put(public_path($imagePath), file_get_contents($image->getPathname()));
+    $newsEvent = NewsEvent::query()->create([
+        'title' => 'Judul awal',
+        'category' => 'Berita',
+        'event_date' => '2026-12-01',
+        'image_path' => $imagePath,
+        'content' => '<p>Konten awal</p>',
+        'author_id' => $admin->id,
+    ]);
+
+    $this->actingAs($admin)
+        ->get(route('admin.news.edit', $newsEvent))
+        ->assertOk()
+        ->assertSee('Judul awal')
+        ->assertSee('data-initial-content="&lt;p&gt;Konten awal&lt;/p&gt;"', false)
+        ->assertSee('Simpan Perubahan');
+
+    $this->put(route('admin.news.update', $newsEvent), [
+        'title' => 'Judul diperbarui',
+        'category' => 'Event',
+        'event_date' => '2026-12-15',
+        'content' => '<h2 class="ql-align-center" onclick="alert(1)">Agenda</h2><p><strong>AeroNova</strong> <a href="javascript:alert(1)" onclick="alert(2)">IoT</a></p><script>alert(3)</script><iframe src="https://invalid.example"></iframe>',
+    ])
+        ->assertRedirectToRoute('admin.news.index')
+        ->assertSessionHas('status', 'Berita atau event berhasil diperbarui.');
+
+    $newsEvent->refresh();
+    expect($newsEvent->title)->toBe('Judul diperbarui')
+        ->and($newsEvent->category)->toBe('Event')
+        ->and($newsEvent->event_date?->format('Y-m-d'))->toBe('2026-12-15')
+        ->and($newsEvent->image_path)->toBe($imagePath)
+        ->and($newsEvent->content)->toContain('<h2 class="ql-align-center">Agenda</h2>')
+        ->and($newsEvent->content)->toContain('<strong>AeroNova</strong>')
+        ->and($newsEvent->content)->not->toContain('onclick')
+        ->and($newsEvent->content)->not->toContain('javascript:')
+        ->and($newsEvent->content)->not->toContain('<script>')
+        ->and($newsEvent->content)->not->toContain('<iframe');
+    expect(File::exists(public_path($imagePath)))->toBeTrue();
+});
+
+it('replaces and removes the previous cover when an administrator uploads a new one', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
+    $existingImage = UploadedFile::fake()->image('old-cover.png');
+    $replacementImage = UploadedFile::fake()->image('new-cover.png');
+    File::ensureDirectoryExists(public_path('uploads/news'));
+    $existingImagePath = 'uploads/news/old-cover.png';
+    File::put(public_path($existingImagePath), file_get_contents($existingImage->getPathname()));
+    $newsEvent = NewsEvent::query()->create([
+        'title' => 'Berita dengan sampul',
+        'category' => 'Berita',
+        'image_path' => $existingImagePath,
+        'content' => '<p>Konten berita.</p>',
+        'author_id' => $admin->id,
+    ]);
+
+    $this->actingAs($admin)
+        ->put(route('admin.news.update', $newsEvent), [
+            'title' => 'Berita dengan sampul baru',
+            'category' => 'Berita',
+            'content' => '<p>Konten berita yang diperbarui.</p>',
+            'image_base64' => 'data:image/png;base64,'.base64_encode(file_get_contents($replacementImage->getPathname())),
+        ])
+        ->assertRedirectToRoute('admin.news.index');
+
+    $newsEvent->refresh();
+    expect($newsEvent->image_path)->not->toBe($existingImagePath);
+    expect(str_starts_with($newsEvent->image_path ?? '', 'uploads/news/'))->toBeTrue();
+    expect(File::exists(public_path($existingImagePath)))->toBeFalse()
+        ->and(File::exists(public_path($newsEvent->image_path)))->toBeTrue();
+});
+
+it('rejects rich text with no visible content when an administrator publishes it', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
+
+    $this->actingAs($admin)
+        ->from('/admin/news')
+        ->post('/admin/news', [
+            'title' => 'Konten kosong',
+            'category' => 'Berita',
+            'content' => '<p><br></p><script>alert(1)</script>',
+        ])
+        ->assertRedirect('/admin/news')
+        ->assertSessionHasErrors([
+            'content' => 'Isi konten wajib diisi.',
+        ]);
+
+    $this->assertDatabaseCount('news_events', 0);
+});
+
+it('rejects rich text with no visible content when an administrator updates it', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
+    $newsEvent = NewsEvent::query()->create([
+        'title' => 'Konten lama',
+        'category' => 'Berita',
+        'content' => '<p>Konten yang sudah terbit.</p>',
+        'author_id' => $admin->id,
+    ]);
+
+    $this->actingAs($admin)
+        ->from(route('admin.news.edit', $newsEvent))
+        ->put(route('admin.news.update', $newsEvent), [
+            'title' => 'Konten baru',
+            'category' => 'Event',
+            'content' => '<p><br></p><script>alert(1)</script>',
+        ])
+        ->assertRedirect(route('admin.news.edit', $newsEvent))
+        ->assertSessionHasErrors([
+            'content' => 'Isi konten wajib diisi.',
+        ]);
+
+    $this->assertDatabaseHas('news_events', [
+        'id' => $newsEvent->id,
+        'title' => 'Konten lama',
+        'category' => 'Berita',
+    ]);
 });
 
 it('rejects unsupported and oversized base64 image payloads with Indonesian errors', function () {

@@ -50,12 +50,11 @@
         <article class="sensor-card"><span>Suhu</span><strong id="trial-temperature">{{ $latestSensorLog?->temperature ?? '--' }}<small>°C</small></strong></article>
         <article class="sensor-card"><span>Kelembapan</span><strong id="trial-humidity">{{ $latestSensorLog?->humidity ?? '--' }}<small>%</small></strong></article>
         <article class="sensor-card"><span>Level gas</span><strong id="trial-gas">{{ $latestSensorLog?->gas_level ?? '--' }}<small>ADC</small></strong></article>
-        <article class="sensor-card"><span>Jarak Pandang</span><strong id="trial-distance">{{ $latestSensorLog?->distance ?? '--' }}<small>cm</small></strong></article>
     </section>
     <p class="updated" id="trial-updated">Pembaruan terakhir: {{ $lastSeenAt?->format('d M Y, H:i:s') ?? 'Belum ada data sensor' }}</p>
 
     <section class="explain-grid" aria-label="Cara kerja alat">
-        <article class="explain-card"><h2>Bagaimana AeroNova bekerja?</h2><p>Sensor pada perangkat membaca suhu, kelembapan, gas/asap, dan jarak pandang. Data dikirim ke server AeroNova untuk ditampilkan dan dipantau.</p></article>
+        <article class="explain-card"><h2>Bagaimana AeroNova bekerja?</h2><p>Sensor pada perangkat membaca suhu, kelembapan, dan gas/asap. Data dikirim ke server AeroNova untuk ditampilkan dan dipantau.</p></article>
         <article class="explain-card"><h2>Siap menggunakan fitur lengkap?</h2><p>Masuk atau buat akun untuk mengendalikan kipas, membuat jadwal otomatis, melihat analitik, serta menggunakan asisten AeroNova AI.</p></article>
     </section>
 
@@ -89,7 +88,6 @@
                 'trial-temperature': [data.t, '°C'],
                 'trial-humidity': [data.h, '%'],
                 'trial-gas': [data.gas_level, 'ADC'],
-                'trial-distance': [data.d, 'cm'],
             };
 
             for (const [id, [value, unit]] of Object.entries(readings)) {

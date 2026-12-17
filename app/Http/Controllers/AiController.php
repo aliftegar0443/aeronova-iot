@@ -110,7 +110,6 @@ class AiController extends Controller
      *     temperature: float|null,
      *     humidity: float|null,
      *     gas_level: int|null,
-     *     distance: int|null,
      *     fan_status: string,
      *     updated_at: string,
      *     last_updated: string
@@ -125,7 +124,6 @@ class AiController extends Controller
             'temperature' => $sensorLog?->temperature,
             'humidity' => $sensorLog?->humidity,
             'gas_level' => $sensorLog?->gas_level,
-            'distance' => $sensorLog?->distance,
             'fan_status' => $sensorLog === null ? 'Belum tersedia' : ($sensorLog->relay_status ? 'ON' : 'OFF'),
             'updated_at' => $updatedAt,
             'last_updated' => $updatedAt,
@@ -138,7 +136,6 @@ class AiController extends Controller
      *     temperature: float|null,
      *     humidity: float|null,
      *     gas_level: int|null,
-     *     distance: int|null,
      *     fan_status: string,
      *     updated_at: string,
      *     last_updated: string
@@ -162,7 +159,6 @@ class AiController extends Controller
             ."- Kualitas udara: {$this->describeAirQuality($telemetry['gas_level'])}\n"
             ."- Status kipas: {$fanStatus}\n"
             .'- Status koneksi alat: '.($isOnline ? 'Online' : 'Offline')."\n"
-            ."- Jarak pandang HC-SR04: {$this->formatSensorValue($telemetry['distance'], 0)} cm\n"
             ."- Jadwal kipas aktif: {$activeSchedules}\n"
             ."- Data diperbarui: {$telemetry['updated_at']}";
     }
@@ -247,7 +243,6 @@ class AiController extends Controller
      *     temperature: float|null,
      *     humidity: float|null,
      *     gas_level: int|null,
-     *     distance: int|null,
      *     fan_status: string,
      *     updated_at: string
      * } $telemetry
@@ -309,10 +304,6 @@ class AiController extends Controller
             return $this->buildFanReply($telemetry);
         }
 
-        if ($this->containsAnyKeyword($question, ['jarak', 'tangan', 'ultrasonik', 'hc-sr04', 'hcsr', 'sensor jarak', 'cm'])) {
-            return $this->buildDistanceReply($telemetry);
-        }
-
         if ($specificationQuestion) {
             return $this->buildSpecificationReply().' '.$this->buildTelemetrySnapshot($telemetry);
         }
@@ -326,7 +317,6 @@ class AiController extends Controller
      *     temperature: float|null,
      *     humidity: float|null,
      *     gas_level: int|null,
-     *     distance: int|null,
      *     fan_status: string,
      *     updated_at: string
      * } $telemetry
@@ -365,7 +355,6 @@ class AiController extends Controller
      *     temperature: float|null,
      *     humidity: float|null,
      *     gas_level: int|null,
-     *     distance: int|null,
      *     fan_status: string,
      *     updated_at: string
      * } $telemetry
@@ -404,7 +393,6 @@ class AiController extends Controller
      *     temperature: float|null,
      *     humidity: float|null,
      *     gas_level: int|null,
-     *     distance: int|null,
      *     fan_status: string,
      *     updated_at: string
      * } $telemetry
@@ -444,7 +432,6 @@ class AiController extends Controller
      *     temperature: float|null,
      *     humidity: float|null,
      *     gas_level: int|null,
-     *     distance: int|null,
      *     fan_status: string,
      *     updated_at: string
      * } $telemetry
@@ -452,45 +439,15 @@ class AiController extends Controller
     private function buildFanReply(array $telemetry): string
     {
         return sprintf(
-            'Status kipas saat ini %s. Mode otomatis menyalakan kipas jika HC-SR04 mendeteksi tangan pada jarak <= 2 cm atau MQ-2 membaca gas/asap >1500 ppm. Kipas juga dapat dikendalikan manual melalui menu Kendali Perangkat. Data diterima %s.',
+            'Status kipas saat ini %s. Mode otomatis menyalakan kipas jika suhu mencapai 32 °C, kelembapan mencapai 75%%, atau MQ-2 membaca gas/asap >1500 ppm. Kipas juga dapat dikendalikan manual melalui menu Kendali Perangkat. Data diterima %s.',
             $telemetry['fan_status'],
             $telemetry['updated_at'],
         );
     }
 
-    /**
-     * @param array{
-     *     has_data: bool,
-     *     temperature: float|null,
-     *     humidity: float|null,
-     *     gas_level: int|null,
-     *     distance: int|null,
-     *     fan_status: string,
-     *     updated_at: string
-     * } $telemetry
-     */
-    private function buildDistanceReply(array $telemetry): string
-    {
-        $distance = $telemetry['distance'];
-
-        if (! is_numeric($distance)) {
-            return 'Data jarak pandang dari HC-SR04 belum tersedia. Periksa sensor dan koneksi ESP32-S3.';
-        }
-
-        $gestureStatus = $distance <= 2
-            ? 'Jarak pandang ini memenuhi pemicu gesture (<= 2 cm).'
-            : 'Jarak pandang ini belum memenuhi pemicu gesture (<= 2 cm).';
-
-        return sprintf(
-            'HC-SR04 membaca jarak pandang %s cm. %s Kipas otomatis juga dapat aktif jika MQ-2 melewati 1500 ppm.',
-            $this->formatSensorValue($distance, 0),
-            $gestureStatus,
-        );
-    }
-
     private function buildSpecificationReply(): string
     {
-        return 'Air Purifier AeroNova v1 buatan Team ZERO memakai ESP32-S3 dalam Client Mode, sensor DHT11 untuk suhu/kelembaban, MQ-2 untuk gas/asap, HC-SR04 untuk jarak pandang/gesture, Dual Channel Relay untuk kendali beban, OLED SSD1306 128x64, serta backend Laravel dan database MySQL.';
+        return 'Air Purifier AeroNova v1 buatan Team ZERO memakai ESP32-S3 dalam Client Mode, sensor DHT11 untuk suhu/kelembaban, MQ-2 untuk gas/asap, Dual Channel Relay untuk kendali beban, OLED SSD1306 128x64, serta backend Laravel dan database MySQL.';
     }
 
     /**
@@ -499,7 +456,6 @@ class AiController extends Controller
      *     temperature: float|null,
      *     humidity: float|null,
      *     gas_level: int|null,
-     *     distance: int|null,
      *     fan_status: string,
      *     updated_at: string
      * } $telemetry
@@ -507,11 +463,10 @@ class AiController extends Controller
     private function buildTelemetrySnapshot(array $telemetry): string
     {
         return sprintf(
-            'Data terbaru: suhu %s °C, kelembaban %s%%, gas MQ-2 %s ppm, jarak pandang %s cm, kipas %s (diperbarui %s).',
+            'Data terbaru: suhu %s °C, kelembaban %s%%, gas MQ-2 %s ppm, kipas %s (diperbarui %s).',
             $this->formatSensorValue($telemetry['temperature']),
             $this->formatSensorValue($telemetry['humidity']),
             $this->formatSensorValue($telemetry['gas_level'], 0),
-            $this->formatSensorValue($telemetry['distance'], 0),
             $telemetry['fan_status'],
             $telemetry['updated_at'],
         );
@@ -523,7 +478,6 @@ class AiController extends Controller
      *     temperature: float|null,
      *     humidity: float|null,
      *     gas_level: int|null,
-     *     distance: int|null,
      *     fan_status: string,
      *     updated_at: string
      * } $telemetry
@@ -534,7 +488,6 @@ class AiController extends Controller
             ."- Suhu: {$this->formatSensorValue($telemetry['temperature'])} °C\n"
             ."- Kelembaban: {$this->formatSensorValue($telemetry['humidity'])}%\n"
             ."- Gas MQ-2: {$this->formatSensorValue($telemetry['gas_level'], 0)} ppm\n"
-            ."- Jarak pandang HC-SR04: {$this->formatSensorValue($telemetry['distance'], 0)} cm\n"
             ."- Status kipas: {$telemetry['fan_status']}\n"
             ."- Pembaruan terakhir: {$telemetry['updated_at']}\n\n"
             .'Saya bisa membantu menjelaskan pembacaan sensor, otomatisasi kipas, atau spesifikasi AeroNova v1.';
@@ -557,10 +510,6 @@ class AiController extends Controller
     private function containsAnyKeyword(string $message, array $keywords): bool
     {
         foreach ($keywords as $keyword) {
-            if ($keyword === 'hcsr' && str_contains(str_replace(['-', ' '], '', $message), 'hcsr')) {
-                return true;
-            }
-
             if ($keyword === 'gas') {
                 $pattern = '/(?<![\pL\pN])gas(?:nya)?(?![\pL\pN])/u';
 
@@ -581,7 +530,7 @@ class AiController extends Controller
                 continue;
             }
 
-            if (in_array($keyword, ['on', 'off', 'cm'], true)) {
+            if (in_array($keyword, ['on', 'off'], true)) {
                 $pattern = '/(?<![\pL\pN])'.preg_quote($keyword, '/').'(?![\pL\pN])/u';
 
                 if (preg_match($pattern, $message) === 1) {

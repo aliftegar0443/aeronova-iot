@@ -3,6 +3,7 @@
 /.env
 /.env.*
 !/.env.example
+/.venv/
 .phpactor.json
 .phpunit.result.cache
 /.codex

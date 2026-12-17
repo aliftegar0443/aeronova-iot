@@ -453,7 +453,7 @@
                 <strong class="ai-telemetry-value {{ $telemetry['fan_status'] === 'ON' ? 'fan-on' : 'fan-off' }}" id="ai-fan">{{ $telemetry['fan_status'] }}</strong>
             </div>
             <div class="ai-telemetry-footer">
-                Ambang bahaya MQ-2: &gt; 1500 ppm · Data terakhir: <span id="ai-updated">{{ $telemetry['last_updated'] }}</span> · <span id="ai-distance">Jarak pandang {{ $telemetry['distance'] ?? '--' }} cm</span>
+                Ambang bahaya MQ-2: &gt; 1500 ppm · Data terakhir: <span id="ai-updated">{{ $telemetry['last_updated'] }}</span>
             </div>
         </section>
 
@@ -760,11 +760,10 @@
             const humidity = document.getElementById('ai-humidity');
             const gas = document.getElementById('ai-gas');
             const fan = document.getElementById('ai-fan');
-            const distance = document.getElementById('ai-distance');
             const updated = document.getElementById('ai-updated');
             const telemetryStatus = document.getElementById('ai-telemetry-status');
 
-            if (temperature && humidity && gas && fan && distance && updated && telemetryStatus) {
+            if (temperature && humidity && gas && fan && updated && telemetryStatus) {
                 const formatNumber = (value) => value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value))
                     ? Number(value).toLocaleString('id-ID')
                     : '--';
@@ -785,7 +784,6 @@
                             gas.textContent = '--';
                             fan.textContent = 'Belum ada data';
                             fan.className = 'ai-telemetry-value fan-off';
-                            distance.textContent = 'Jarak pandang -- cm';
                             updated.textContent = 'Belum ada data';
                             telemetryStatus.textContent = 'Menunggu data ESP32-S3...';
                             return;
@@ -796,7 +794,6 @@
                         gas.textContent = formatNumber(data.g);
                         fan.textContent = Number(data.r) ? 'ON' : 'OFF';
                         fan.className = `ai-telemetry-value ${Number(data.r) ? 'fan-on' : 'fan-off'}`;
-                        distance.textContent = `Jarak pandang ${formatNumber(data.d)} cm`;
                         updated.textContent = data.latest?.created_at
                             ? new Date(data.latest.created_at).toLocaleTimeString('id-ID')
                             : 'Baru saja';

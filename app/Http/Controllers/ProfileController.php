@@ -32,7 +32,7 @@ class ProfileController extends Controller
             ? Cache::get($user->deviceCacheKey('esp_hardware'), 'ESP32-S3 Dev Module (Client Mode)')
             : 'Tidak terbaca (Menunggu perangkat terhubung)';
         $active_sensors = $isOnline
-            ? Cache::get($user->deviceCacheKey('esp_sensors'), 'DHT11 (Suhu & Kelembaban), HC-SR04 (Jarak), MQ-2 (Gas/Asap), Dual Relay, OLED SSD1306')
+            ? Cache::get($user->deviceCacheKey('esp_sensors'), 'DHT11 (Suhu & Kelembaban), MQ-2 (Gas/Asap), Dual Relay, OLED SSD1306')
             : 'Tidak terbaca (Menunggu perangkat terhubung)';
 
         $initials = collect(preg_split('/\s+/', trim($user->name)) ?: [])

@@ -11,7 +11,7 @@ beforeEach(function () {
     $this->user = User::factory()->create();
 });
 
-it('sends the latest sensor readings to the three ML prediction endpoints', function () {
+it('sends only active sensor readings to the three ML prediction endpoints', function () {
     config(['services.ml_service.url' => 'http://127.0.0.1:5001']);
     Http::preventStrayRequests();
     Http::fake([
@@ -69,7 +69,6 @@ it('sends the latest sensor readings to the three ML prediction endpoints', func
             'kadar_asap' => 870.0,
             'suhu' => 26.5,
             'kelembapan' => 61.2,
-            'jarak_pandang' => 143.0,
         ]);
     Http::assertSent(fn (Request $request): bool => $request->url() === 'http://127.0.0.1:5001/predict/forecast'
         && ($request->data()['history'][0]['kadar_asap'] ?? null) === 870.0
@@ -115,6 +114,32 @@ it('returns rule-based results from all prediction endpoints when the ML service
         ->assertJsonPath('is_anomaly', true)
         ->assertJsonPath('source', 'fallback')
         ->assertJsonPath('rekomendasi_jadwal.jam_mulai', 8);
+});
+
+it('classifies air without using legacy distance values', function () {
+    config(['services.ml_service.url' => 'http://127.0.0.1:5001']);
+    Http::preventStrayRequests();
+    Http::fake([
+        'http://127.0.0.1:5001/*' => Http::failedConnection(),
+    ]);
+
+    $this->actingAs($this->user)
+        ->getJson('/ml/classification')
+        ->assertOk()
+        ->assertJsonPath('status_kategori', 'Belum ada data');
+
+    $this->user->sensorLogs()->create([
+        'temperature' => 25,
+        'humidity' => 50,
+        'distance' => 2,
+        'gas_level' => 100,
+        'relay_status' => false,
+    ]);
+
+    $this->getJson('/ml/classification')
+        ->assertOk()
+        ->assertJsonPath('status_kategori', 'Aman')
+        ->assertJsonPath('source', 'fallback');
 });
 
 it('requires authentication before returning internal ML predictions', function () {

@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\ControlLog;
 use App\Models\User;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\Cache;
@@ -52,7 +53,6 @@ it('stores sensor readings sent with the device payload keys', function () {
     $response = $this->postJson('/api/sensors', [
         't' => 25.5,
         'h' => 61.2,
-        'd' => 143,
         'g' => 870,
         'r' => 1,
         'device' => 'AeroNova ESP32-S3',
@@ -65,14 +65,17 @@ it('stores sensor readings sent with the device payload keys', function () {
         ->assertJsonPath('status_kipas', false)
         ->assertJsonPath('data.temperature', 25.5)
         ->assertJsonPath('data.humidity', 61.2)
-        ->assertJsonPath('data.distance', 143)
+        ->assertJsonPath('data.suhu', 25.5)
+        ->assertJsonPath('data.kelembapan', 61.2)
+        ->assertJsonPath('data.kadar_asap', 870)
         ->assertJsonPath('data.gas_level', 870)
         ->assertJsonPath('data.relay_status', true);
 
+    expect($response->json('data'))->not->toHaveKey('distance');
     $this->assertDatabaseHas('sensor_logs', [
         'temperature' => 25.5,
         'humidity' => 61.2,
-        'distance' => 143,
+        'distance' => 0,
         'gas_level' => 870,
         'relay_status' => true,
     ]);
@@ -94,7 +97,6 @@ it('stores sensor readings through the singular device endpoint', function () {
     $this->postJson('/api/sensor', [
         't' => 24.5,
         'h' => 50,
-        'd' => 20,
         'g' => 600,
         'r' => false,
     ])->assertOk()
@@ -104,12 +106,12 @@ it('stores sensor readings through the singular device endpoint', function () {
 
     expect(Cache::get($this->deviceUser->deviceCacheKey('esp_device_name')))->toBe('Air Purifier AeroNova v1');
     expect(Cache::get($this->deviceUser->deviceCacheKey('esp_hardware')))->toBe('ESP32-S3 Dev Module (Client Mode)')
-        ->and(Cache::get($this->deviceUser->deviceCacheKey('esp_sensors')))->toBe('DHT11 (Suhu & Kelembaban), HC-SR04 (Jarak), MQ-2 (Gas/Asap), Dual Relay, OLED SSD1306');
+        ->and(Cache::get($this->deviceUser->deviceCacheKey('esp_sensors')))->toBe('DHT11 (Suhu & Kelembaban), MQ-2 (Gas/Asap), Dual Relay, OLED SSD1306');
 
     $this->assertDatabaseHas('sensor_logs', [
         'temperature' => 24.5,
         'humidity' => 50,
-        'distance' => 20,
+        'distance' => 0,
         'gas_level' => 600,
         'relay_status' => false,
     ]);
@@ -136,7 +138,7 @@ it('accepts verbose ESP32-S3 payloads on both sensor upload aliases', function (
         ->postJson('/api/data-udara', [
             ...$payload,
             'jarak_pandang' => 2.4,
-            'kadar_asap' => 1499.6,
+            'kadar_asap' => 1502,
         ])
         ->assertOk()
         ->assertJsonPath('status', 'ok')
@@ -147,10 +149,37 @@ it('accepts verbose ESP32-S3 payloads on both sensor upload aliases', function (
         'user_id' => $this->deviceUser->id,
         'temperature' => 28.4,
         'humidity' => 71.2,
-        'distance' => 2,
-        'gas_level' => 1500,
+        'distance' => 0,
+        'gas_level' => 1502,
         'relay_status' => false,
     ]);
+});
+
+it('accepts sensor uploads without distance and filters obsolete module metadata', function () {
+    $response = $this->postJson('/api/sensor-data', [
+        't' => 25,
+        'h' => 50,
+        'g' => 500,
+        'r' => false,
+        'sensors' => 'DHT11, HC-SR04 (Jarak), MQ-2',
+    ])->assertOk()
+        ->assertJsonPath('status', 'ok')
+        ->assertJsonPath('status_kipas', false)
+        ->assertJsonPath('data.kadar_asap', 500)
+        ->assertJsonPath('data.suhu', 25)
+        ->assertJsonPath('data.kelembapan', 50);
+
+    expect($response->json('data'))->not->toHaveKey('distance');
+
+    $this->assertDatabaseHas('sensor_logs', [
+        'temperature' => 25,
+        'humidity' => 50,
+        'distance' => 0,
+        'gas_level' => 500,
+    ]);
+
+    expect(Cache::get($this->deviceUser->deviceCacheKey('esp_sensors')))
+        ->toBe('DHT11, MQ-2');
 });
 
 it('prioritizes automatic sensor safety over schedules and otherwise follows the active schedule', function () {
@@ -160,7 +189,6 @@ it('prioritizes automatic sensor safety over schedules and otherwise follows the
     $this->postJson('/api/sensor-data', [
         't' => 28,
         'h' => 70,
-        'd' => 20,
         'g' => 1600,
         'r' => false,
         'schedules' => '1|09:00|OFF;1|11:00|ON',
@@ -170,7 +198,6 @@ it('prioritizes automatic sensor safety over schedules and otherwise follows the
     $this->postJson('/api/sensor-data', [
         't' => 28,
         'h' => 70,
-        'd' => 20,
         'g' => 500,
         'r' => false,
     ])->assertOk()
@@ -179,12 +206,122 @@ it('prioritizes automatic sensor safety over schedules and otherwise follows the
     $this->postJson('/api/sensor-data', [
         't' => 28,
         'h' => 70,
-        'd' => 20,
         'g' => 500,
         'r' => false,
         'schedules' => '1|09:00|ON;1|11:00|OFF',
     ])->assertOk()
         ->assertJsonPath('status_kipas', true);
+});
+
+it('uses temperature, humidity, and smoke thresholds for automatic fan safety', function () {
+    foreach ([
+        ['t' => 32, 'h' => 50, 'g' => 500],
+        ['t' => 25, 'h' => 75, 'g' => 500],
+        ['t' => 25, 'h' => 50, 'g' => 1501],
+    ] as $reading) {
+        $this->postJson('/api/sensor-data', [
+            ...$reading,
+            'r' => false,
+        ])->assertOk()
+            ->assertJsonPath('status_kipas', true);
+    }
+});
+
+it('records automatic fan transitions once when the reported state changes', function () {
+    $this->travelTo('2026-12-14 09:00:00');
+
+    $this->postJson('/api/sensor-data', [
+        't' => 28,
+        'h' => 70,
+        'g' => 500,
+        'r' => false,
+    ])->assertOk()
+        ->assertJsonPath('status_kipas', false);
+
+    $this->assertDatabaseCount('control_logs', 0);
+    $this->travel(2)->seconds();
+
+    $this->postJson('/api/sensor-data', [
+        't' => 32,
+        'h' => 70,
+        'g' => 500,
+        'r' => true,
+    ])->assertOk()
+        ->assertJsonPath('status_kipas', true);
+
+    $this->assertDatabaseCount('control_logs', 1);
+    $this->assertDatabaseHas('control_logs', [
+        'user_id' => $this->deviceUser->id,
+        'aksi_kipas' => 'AUTO_ON',
+        'sumber_perintah' => 'otomatis_sensor',
+    ]);
+
+    $this->travel(2)->seconds();
+    $this->postJson('/api/sensor-data', [
+        't' => 32,
+        'h' => 70,
+        'g' => 500,
+        'r' => true,
+    ])->assertOk()
+        ->assertJsonPath('status_kipas', true);
+
+    $this->assertDatabaseCount('control_logs', 1);
+    $this->travel(2)->seconds();
+
+    $this->postJson('/api/sensor-data', [
+        't' => 28,
+        'h' => 70,
+        'g' => 500,
+        'r' => false,
+    ])->assertOk()
+        ->assertJsonPath('status_kipas', false);
+
+    $this->assertDatabaseCount('control_logs', 2);
+    $this->assertDatabaseHas('control_logs', [
+        'user_id' => $this->deviceUser->id,
+        'aksi_kipas' => 'AUTO_OFF',
+        'sumber_perintah' => 'otomatis_sensor',
+    ]);
+});
+
+it('records scheduled fan transitions only when the reported state changes', function () {
+    $this->travelTo('2026-12-14 10:00:00');
+    Cache::put($this->deviceUser->deviceCacheKey('esp_live_auto_mode'), false, 60);
+
+    $payload = [
+        't' => 28,
+        'h' => 70,
+        'g' => 500,
+        'r' => false,
+    ];
+
+    $this->postJson('/api/sensor-data', $payload)
+        ->assertOk()
+        ->assertJsonPath('status_kipas', false);
+
+    $this->travel(2)->seconds();
+    $this->postJson('/api/sensor-data', [
+        ...$payload,
+        'r' => true,
+        'schedules' => '1|09:00|ON',
+    ])->assertOk()
+        ->assertJsonPath('status_kipas', true);
+
+    $this->assertDatabaseCount('control_logs', 1);
+    $this->assertDatabaseHas('control_logs', [
+        'user_id' => $this->deviceUser->id,
+        'aksi_kipas' => 'AUTO_ON',
+        'sumber_perintah' => 'jadwal',
+    ]);
+
+    $this->travel(2)->seconds();
+    $this->postJson('/api/sensor-data', [
+        ...$payload,
+        'r' => true,
+    ])->assertOk()
+        ->assertJsonPath('status_kipas', true);
+
+    $this->assertDatabaseCount('control_logs', 1);
 });
 
 it('merges readings within the sensor deadbands into the active interval', function () {
@@ -193,7 +330,6 @@ it('merges readings within the sensor deadbands into the active interval', funct
     $payload = [
         't' => 25.5,
         'h' => 60,
-        'd' => 100,
         'g' => 800,
         'r' => false,
     ];
@@ -205,7 +341,6 @@ it('merges readings within the sensor deadbands into the active interval', funct
         ...$payload,
         't' => 25.8,
         'h' => 61,
-        'd' => 102,
         'g' => 802,
     ])->assertOk()
         ->assertJsonPath('compressed', true)
@@ -217,7 +352,7 @@ it('merges readings within the sensor deadbands into the active interval', funct
         'id' => $firstResponse->json('data.id'),
         'temperature' => 25.5,
         'humidity' => 60,
-        'distance' => 100,
+        'distance' => 0,
         'gas_level' => 800,
         'waktu_mulai' => $startedAt->toDateTimeString(),
         'waktu_selesai' => now()->toDateTimeString(),
@@ -236,7 +371,6 @@ it('starts a new interval when a reading exceeds its deadband', function () {
     $payload = [
         't' => 25.5,
         'h' => 60,
-        'd' => 100,
         'g' => 800,
         'r' => false,
     ];
@@ -256,7 +390,6 @@ it('starts a new interval when any sensor exceeds its deadband', function () {
     $payload = [
         't' => 25.5,
         'h' => 60,
-        'd' => 100,
         'g' => 800,
         'r' => false,
     ];
@@ -266,7 +399,6 @@ it('starts a new interval when any sensor exceeds its deadband', function () {
     foreach ([
         ['t' => 25.81],
         ['h' => 61.01],
-        ['d' => 103],
         ['g' => 803],
     ] as $change) {
         $payload = [...$payload, ...$change];
@@ -274,14 +406,13 @@ it('starts a new interval when any sensor exceeds its deadband', function () {
         $this->postJson('/api/sensors', $payload)->assertOk();
     }
 
-    $this->assertDatabaseCount('sensor_logs', 5);
+    $this->assertDatabaseCount('sensor_logs', 4);
 });
 
 it('starts a new interval after the device has been silent for more than 60 seconds', function () {
     $payload = [
         't' => 25.5,
         'h' => 60,
-        'd' => 100,
         'g' => 800,
         'r' => false,
     ];
@@ -299,7 +430,6 @@ it('merges readings when the latest interval ended exactly 60 seconds ago', func
     $payload = [
         't' => 25.5,
         'h' => 60,
-        'd' => 100,
         'g' => 800,
         'r' => false,
     ];
@@ -319,7 +449,6 @@ it('starts a new interval when the relay changes even if the sensor values remai
     $payload = [
         't' => 25.5,
         'h' => 60,
-        'd' => 100,
         'g' => 800,
         'r' => false,
     ];
@@ -356,7 +485,6 @@ it('keeps the latest 500 sensor readings after reaching the storage limit', func
     $payload = [
         't' => 26,
         'h' => 55,
-        'd' => 90,
         'g' => 900,
         'r' => true,
     ];
@@ -385,14 +513,13 @@ it('rejects invalid sensor readings with a 422 response', function () {
     $response = $this->postJson('/api/sensors', [
         't' => 'hot',
         'h' => 101,
-        'd' => -1,
         'g' => 'unknown',
         'r' => 'yes',
         'device' => ['invalid'],
     ]);
 
     $response->assertUnprocessable()
-        ->assertJsonValidationErrors(['t', 'h', 'd', 'g', 'r', 'device']);
+        ->assertJsonValidationErrors(['t', 'h', 'g', 'r', 'device']);
 
     $this->assertDatabaseCount('sensor_logs', 0);
 });
@@ -401,7 +528,6 @@ it('rejects malformed ESP32 schedules without storing sensor data', function () 
     $this->postJson('/api/sensor', [
         't' => 25,
         'h' => 55,
-        'd' => 90,
         'g' => 800,
         'r' => false,
         'schedules' => 'enabled|07:00|ON',
@@ -422,7 +548,6 @@ it('caches the ESP32 schedule list temporarily and clears an acknowledged comman
     $this->postJson('/api/sensor', [
         't' => 25,
         'h' => 55,
-        'd' => 90,
         'g' => 800,
         'r' => false,
         'schedules' => '1|07:00|ON;0|22:00|OFF',
@@ -445,7 +570,6 @@ it('keeps a queued command until the ESP32 acknowledges it', function () {
     $this->postJson('/api/sensor', [
         't' => 25,
         'h' => 55,
-        'd' => 90,
         'g' => 800,
         'r' => false,
         'schedules' => '1|07:00|ON',
@@ -460,7 +584,6 @@ it('keeps an empty ESP32 flash schedule list as a live value', function () {
     $this->postJson('/api/sensor', [
         't' => 25,
         'h' => 55,
-        'd' => 90,
         'g' => 800,
         'r' => false,
         'schedules' => '',
@@ -488,9 +611,11 @@ it('returns the latest sensor reading and the five most recent relay changes', f
     $response->assertOk()
         ->assertJsonPath('t', 25.5)
         ->assertJsonPath('h', 60)
-        ->assertJsonPath('d', 120)
+        ->assertJsonPath('suhu', 25.5)
+        ->assertJsonPath('kelembapan', 60)
         ->assertJsonPath('g', 800)
         ->assertJsonPath('gas_level', 800)
+        ->assertJsonPath('kadar_asap', 800)
         ->assertJsonPath('r', 1)
         ->assertJsonPath('lv', $latest->id)
         ->assertJsonPath('latest.id', $latest->id)
@@ -502,6 +627,10 @@ it('returns the latest sensor reading and the five most recent relay changes', f
         ->assertJsonPath('logs.0.tm', $latest->created_at->format('H:i:s'))
         ->assertJsonPath('logs.1.id', $latest->id - 1)
         ->assertJsonPath('logs.4.id', $latest->id - 4);
+
+    expect($response->json())->not->toHaveKey('d')
+        ->and($response->json('latest'))->not->toHaveKey('distance')
+        ->and($response->json('logs.0'))->not->toHaveKey('d');
 });
 
 it('serves the dashboard sensor response from the singular compatibility endpoint', function () {
@@ -513,14 +642,21 @@ it('serves the dashboard sensor response from the singular compatibility endpoin
         'relay_status' => true,
     ]);
 
-    $this->getJson('/api/sensor/latest')
+    $response = $this->getJson('/api/sensor/latest');
+
+    $response
         ->assertOk()
         ->assertJsonPath('t', 26)
         ->assertJsonPath('h', 55)
-        ->assertJsonPath('d', 90)
+        ->assertJsonPath('suhu', 26)
+        ->assertJsonPath('kelembapan', 55)
         ->assertJsonPath('g', 900)
+        ->assertJsonPath('kadar_asap', 900)
         ->assertJsonPath('r', 1)
         ->assertJsonPath('lv', $log->id);
+
+    expect($response->json())->not->toHaveKey('d')
+        ->and($response->json('latest'))->not->toHaveKey('distance');
 });
 
 it('marks sensor telemetry online when the latest interval ended exactly 10 seconds ago', function () {
@@ -576,6 +712,8 @@ it('marks sensor telemetry offline when no readings have been received', functio
 });
 
 it('stores a requested relay target and returns it to the device', function () {
+    $this->travelTo('2026-12-14 08:00:00');
+
     $response = $this->postJson('/api/relay', [
         'relay_status' => true,
     ]);
@@ -590,6 +728,13 @@ it('stores a requested relay target and returns it to the device', function () {
         ->assertContent('ON');
 
     expect(Cache::get($this->deviceUser->deviceCacheKey('relay_command')))->toBe('ON');
+    $this->assertDatabaseHas('control_logs', [
+        'user_id' => $this->deviceUser->id,
+        'aksi_kipas' => 'ON',
+        'sumber_perintah' => 'manual_web',
+    ]);
+    expect(ControlLog::query()->firstOrFail()->waktu_perintah->toDateTimeString())
+        ->toBe('2026-12-14 08:00:00');
 });
 
 it('returns automatic mode until a web command is set and validates relay commands', function () {
@@ -604,6 +749,8 @@ it('returns automatic mode until a web command is set and validates relay comman
 });
 
 it('returns the requested off command to the ESP32 as plain text', function () {
+    $this->travelTo('2026-12-14 08:00:00');
+
     $this->postJson('/api/relay', ['relay_status' => false])
         ->assertOk()
         ->assertJsonPath('success', true)
@@ -615,6 +762,11 @@ it('returns the requested off command to the ESP32 as plain text', function () {
         ->assertContent('OFF');
 
     expect(Cache::get($this->deviceUser->deviceCacheKey('relay_command')))->toBe('OFF');
+    $this->assertDatabaseHas('control_logs', [
+        'user_id' => $this->deviceUser->id,
+        'aksi_kipas' => 'OFF',
+        'sumber_perintah' => 'manual_web',
+    ]);
 });
 
 it('accepts the dashboard relay toggle request payload', function () {
@@ -646,7 +798,6 @@ it('captures automatic mode reports and clears an acknowledged command', functio
     $this->postJson('/api/sensor', [
         't' => 25,
         'h' => 50,
-        'd' => 10,
         'g' => 500,
         'r' => 0,
         'auto_mode' => 0,
@@ -661,7 +812,6 @@ it('captures automatic mode reports and clears an acknowledged command', functio
     $this->postJson('/api/sensor', [
         't' => 25,
         'h' => 50,
-        'd' => 10,
         'g' => 2000,
         'r' => 0,
     ])->assertOk()
@@ -674,7 +824,6 @@ it('captures automatic mode reports and clears an acknowledged command', functio
     $this->postJson('/api/sensor', [
         't' => 25,
         'h' => 50,
-        'd' => 10,
         'g' => 2000,
         'r' => 0,
     ])->assertOk()
@@ -683,7 +832,6 @@ it('captures automatic mode reports and clears an acknowledged command', functio
     $this->postJson('/api/sensor', [
         't' => 25,
         'h' => 50,
-        'd' => 10,
         'g' => 2000,
         'r' => 0,
         'auto_mode' => 1,
@@ -700,7 +848,6 @@ it('rejects invalid automatic-mode values before caching telemetry', function ()
     $this->postJson('/api/sensor', [
         't' => 25,
         'h' => 50,
-        'd' => 10,
         'g' => 500,
         'r' => 0,
         'auto_mode' => 'enabled',
@@ -746,7 +893,6 @@ it('queues automatic-mode changes for an online ESP32', function () {
     $this->postJson('/api/sensor', [
         't' => 25,
         'h' => 50,
-        'd' => 10,
         'g' => 500,
         'r' => 0,
         'auto_mode' => 0,
@@ -794,11 +940,66 @@ it('renders the offline automatic-mode switch and sensor thresholds', function (
         ->assertSee('75 %')
         ->assertSee('Ambang polusi')
         ->assertSee('&ge; 1.500 ppm', false)
-        ->assertSee('2 cm')
+        ->assertDontSee('Jarak pandang')
         ->assertSee('Perintah')
         ->assertSee('Relay ESP32')
         ->assertSee('control-sensor-health-label', false)
         ->assertSee('Anomali Terdeteksi');
+});
+
+it('renders only the ten newest control log entries for the signed-in user', function () {
+    $oldestLog = ControlLog::create([
+        'user_id' => $this->deviceUser->id,
+        'aksi_kipas' => 'OFF',
+        'sumber_perintah' => 'old-entry',
+        'waktu_perintah' => now()->subMinutes(11),
+    ]);
+
+    $newestLog = ControlLog::create([
+        'user_id' => $this->deviceUser->id,
+        'aksi_kipas' => 'ON',
+        'sumber_perintah' => 'manual_web',
+        'waktu_perintah' => now(),
+    ]);
+
+    for ($minutesAgo = 1; $minutesAgo < 10; $minutesAgo++) {
+        ControlLog::create([
+            'user_id' => $this->deviceUser->id,
+            'aksi_kipas' => $minutesAgo % 2 === 0 ? 'ON' : 'AUTO_OFF',
+            'sumber_perintah' => 'manual_web',
+            'waktu_perintah' => now()->subMinutes($minutesAgo),
+        ]);
+    }
+
+    $otherUser = User::factory()->create();
+    ControlLog::create([
+        'user_id' => $otherUser->id,
+        'aksi_kipas' => 'ON',
+        'sumber_perintah' => 'other-user-entry',
+        'waktu_perintah' => now()->addMinute(),
+    ]);
+
+    $this->actingAs($this->deviceUser)
+        ->get('/control')
+        ->assertOk()
+        ->assertSee('Riwayat Aktivitas Kendali Kipas Terbaru')
+        ->assertSee('Waktu Perintah')
+        ->assertSee('Sumber Pemicu')
+        ->assertSee('manual_web')
+        ->assertSee('Ambang suhu')
+        ->assertSee('Ambang kelembaban')
+        ->assertSee('Ambang polusi')
+        ->assertDontSee('Jarak pandang')
+        ->assertDontSee('other-user-entry')
+        ->assertViewHas('controlLogs', fn ($logs): bool => $logs->count() === 10
+            && $logs->first()->is($newestLog)
+            && ! $logs->contains('id', $oldestLog->id));
+
+    $this->actingAs($this->deviceUser)
+        ->get('/kendali')
+        ->assertOk()
+        ->assertViewIs('control')
+        ->assertSee('Riwayat Aktivitas Kendali Kipas Terbaru');
 });
 
 it('allows dashboard and device polling traffic without throttling the relay command', function () {

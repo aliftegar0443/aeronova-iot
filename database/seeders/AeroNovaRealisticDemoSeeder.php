@@ -97,7 +97,6 @@ class AeroNovaRealisticDemoSeeder extends Seeder
             $rows[] = $this->makeRow($end, 900, [
                 'temperature' => round(29.35 + ($index * 0.05), 1),
                 'humidity' => 74,
-                'distance' => 75,
                 'gas_level' => $gasLevel,
                 'relay_status' => $gasLevel >= 220,
             ]);
@@ -121,7 +120,6 @@ class AeroNovaRealisticDemoSeeder extends Seeder
                 $reading = [
                     'temperature' => 0,
                     'humidity' => 0,
-                    'distance' => 0,
                     'gas_level' => 15,
                     'relay_status' => false,
                 ];
@@ -134,7 +132,7 @@ class AeroNovaRealisticDemoSeeder extends Seeder
     }
 
     /**
-     * @return array{temperature: float, humidity: int, distance: int, gas_level: int, relay_status: bool}
+     * @return array{temperature: float, humidity: int, gas_level: int, relay_status: bool}
      */
     private function readingForHour(int $hour, int $dayOffset): array
     {
@@ -142,7 +140,6 @@ class AeroNovaRealisticDemoSeeder extends Seeder
             return [
                 'temperature' => round(25 + (($hour + $dayOffset * 2) % 6) * 0.45, 1),
                 'humidity' => 78 + (($hour + $dayOffset * 2) % 11),
-                'distance' => 85 + (($hour * 9 + $dayOffset * 5) % 56),
                 'gas_level' => 45 + (($hour * 11 + $dayOffset * 7) % 66),
                 'relay_status' => false,
             ];
@@ -155,7 +152,6 @@ class AeroNovaRealisticDemoSeeder extends Seeder
             return [
                 'temperature' => $temperature,
                 'humidity' => $humidity,
-                'distance' => 90 + (($hour * 7 + $dayOffset * 3) % 61),
                 'gas_level' => 90 + (($hour * 13 + $dayOffset * 9) % 91),
                 'relay_status' => $hour === 14 || ($temperature >= 33 && $humidity >= 68),
             ];
@@ -171,7 +167,6 @@ class AeroNovaRealisticDemoSeeder extends Seeder
             return [
                 'temperature' => round(28.5 + (($hour + $dayOffset) % 7) * 0.5, 1),
                 'humidity' => 68 + (($hour + $dayOffset * 2) % 12),
-                'distance' => 40 + (($hour * 13 + $dayOffset * 11) % 81),
                 'gas_level' => $gasLevel,
                 'relay_status' => $gasLevel >= 600,
             ];
@@ -180,20 +175,20 @@ class AeroNovaRealisticDemoSeeder extends Seeder
         return [
             'temperature' => round(26 + (($hour + $dayOffset * 2) % 5) * 0.5, 1),
             'humidity' => 74 + (($hour * 3 + $dayOffset) % 12),
-            'distance' => 85 + (($hour * 5 + $dayOffset * 7) % 56),
             'gas_level' => 55 + (($hour * 7 + $dayOffset * 11) % 76),
             'relay_status' => false,
         ];
     }
 
     /**
-     * @param  array{temperature: float|int, humidity: int, distance: int, gas_level: int, relay_status: bool}  $reading
+     * @param  array{temperature: float|int, humidity: int, gas_level: int, relay_status: bool}  $reading
      * @return array<string, bool|int|float|Carbon>
      */
     private function makeRow(Carbon $end, int $durationSeconds, array $reading): array
     {
         return [
             ...$reading,
+            'distance' => 0,
             'waktu_mulai' => $end->copy()->subSeconds($durationSeconds),
             'waktu_selesai' => $end,
             'durasi_detik' => $durationSeconds,

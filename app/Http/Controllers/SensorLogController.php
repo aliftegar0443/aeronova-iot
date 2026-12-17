@@ -57,10 +57,6 @@ class SensorLogController extends Controller
             }
 
             try {
-                if (fwrite($handle, "\xEF\xBB\xBF") !== 3) {
-                    throw new RuntimeException('Unable to write the UTF-8 BOM to the CSV output stream.');
-                }
-
                 $headers = [
                     'No',
                     'Waktu Mulai',
@@ -69,7 +65,6 @@ class SensorLogController extends Controller
                     'Suhu (C)',
                     'Kelembapan (%)',
                     'Kadar Asap (PPM)',
-                    'Jarak Pandang (CM)',
                     'Status Kipas',
                 ];
 
@@ -88,7 +83,6 @@ class SensorLogController extends Controller
                         $sensorLog->temperature,
                         $sensorLog->humidity,
                         $sensorLog->gas_level,
-                        $sensorLog->distance,
                         $sensorLog->relay_status ? 'ON' : 'OFF',
                     ];
 
@@ -142,7 +136,6 @@ class SensorLogController extends Controller
      *     suhu: float,
      *     kelembapan: float,
      *     kadar_asap: int,
-     *     jarak_pandang: int,
      *     status_kipas: string
      * }
      */
@@ -154,7 +147,6 @@ class SensorLogController extends Controller
             'suhu' => ['required', 'numeric', 'between:-40,125'],
             'kelembapan' => ['required', 'numeric', 'between:0,100'],
             'kadar_asap' => ['required', 'integer', 'between:0,3000'],
-            'jarak_pandang' => ['required', 'integer', 'between:0,200'],
             'status_kipas' => ['required', 'in:ON,OFF'],
         ], [
             'waktu_selesai.after_or_equal' => 'Waktu selesai tidak boleh sebelum waktu mulai.',
@@ -166,7 +158,6 @@ class SensorLogController extends Controller
             'suhu' => (float) $validated['suhu'],
             'kelembapan' => (float) $validated['kelembapan'],
             'kadar_asap' => (int) $validated['kadar_asap'],
-            'jarak_pandang' => (int) $validated['jarak_pandang'],
             'status_kipas' => (string) $validated['status_kipas'],
         ];
     }
@@ -178,13 +169,11 @@ class SensorLogController extends Controller
      *     suhu: float,
      *     kelembapan: float,
      *     kadar_asap: int,
-     *     jarak_pandang: int,
      *     status_kipas: string
      * } $validated
      * @return array{
      *     temperature: float,
      *     humidity: float,
-     *     distance: int,
      *     gas_level: int,
      *     relay_status: bool,
      *     waktu_mulai: string,
@@ -200,7 +189,7 @@ class SensorLogController extends Controller
         return [
             'temperature' => (float) $validated['suhu'],
             'humidity' => (float) $validated['kelembapan'],
-            'distance' => (int) $validated['jarak_pandang'],
+            'distance' => 0,
             'gas_level' => (int) $validated['kadar_asap'],
             'relay_status' => $validated['status_kipas'] === 'ON',
             'waktu_mulai' => $startTime->toDateTimeString(),

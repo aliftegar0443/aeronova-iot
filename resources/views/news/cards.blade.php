@@ -16,7 +16,7 @@
                     </time>
                 </div>
                 <h3>{{ $newsEvent->title }}</h3>
-                <p>{{ \Illuminate\Support\Str::limit($newsEvent->content, 130) }}</p>
+                <p>{{ \Illuminate\Support\Str::limit(html_entity_decode(strip_tags($newsEvent->content), ENT_QUOTES | ENT_HTML5, 'UTF-8'), 130) }}</p>
                 <span class="news-card-link">Baca selengkapnya <span aria-hidden="true">↗</span></span>
             </div>
         </a>

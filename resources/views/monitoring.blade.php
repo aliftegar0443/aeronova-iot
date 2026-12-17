@@ -4,6 +4,10 @@
 
 @push('styles')
     <style>
+        .monitoring-sensor-grid {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+
         .monitoring-history {
             display: grid;
             gap: 16px;
@@ -18,6 +22,10 @@
             display: flex;
             align-items: center;
             gap: 10px;
+        }
+
+        .monitoring-sensor-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
         }
 
         .monitoring-history-heading {
@@ -384,6 +392,12 @@
                 grid-template-columns: 1fr;
             }
         }
+
+        @media (max-width: 480px) {
+            .monitoring-sensor-grid {
+                grid-template-columns: minmax(0, 1fr);
+            }
+        }
     </style>
 @endpush
 
@@ -397,7 +411,7 @@
         <p class="live-note" id="monitoring-data-status">Menghubungkan ke sensor...</p>
     </header>
 
-    <section class="sensor-grid" aria-label="Pembacaan sensor real-time">
+    <section class="sensor-grid monitoring-sensor-grid" aria-label="Pembacaan sensor real-time">
         <article class="sensor-card glass-panel" id="monitor-gas-card">
             <div class="sensor-topline">
                 <span class="sensor-icon amber" aria-hidden="true">
@@ -434,17 +448,6 @@
             <span class="sensor-status" id="monitor-humidity-status">Menunggu data</span>
         </article>
 
-        <article class="sensor-card glass-panel">
-            <div class="sensor-topline">
-                <span class="sensor-icon cyan" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h3m12 0h3"/><path d="M6 8.5a7 7 0 0 1 12 0M6 15.5a7 7 0 0 0 12 0"/><circle cx="12" cy="12" r="2"/></svg>
-                </span>
-                <span class="sensor-live sensor-connection-status"><span aria-hidden="true"></span><span class="sensor-live-label">LIVE</span></span>
-            </div>
-            <p class="sensor-label">Jarak Pandang</p>
-            <p class="sensor-value"><span id="monitor-distance-value">--</span> <small>cm</small></p>
-            <span class="sensor-status" id="monitor-distance-status">Menunggu data</span>
-        </article>
     </section>
 
     <section class="health-grid ml-classification-grid" aria-label="AI Air Quality Classification">
@@ -519,7 +522,6 @@
                         <th>SUHU (°C)</th>
                         <th>KELEMBAPAN (%)</th>
                         <th>KADAR ASAP (PPM)</th>
-                        <th>JARAK (CM)</th>
                         <th>STATUS KIPAS</th>
                         <th>AKSI</th>
                     </tr>
@@ -541,7 +543,6 @@
                             <td>{{ number_format($log->temperature, 1, ',', '.') }}</td>
                             <td>{{ number_format($log->humidity, 1, ',', '.') }}</td>
                             <td>{{ number_format($log->gas_level, 0, ',', '.') }}</td>
-                            <td>{{ $log->distance }}</td>
                             <td>
                                 <span class="monitoring-fan-badge {{ $log->relay_status ? '' : 'is-off' }}">
                                     {{ $log->relay_status ? 'ON' : 'OFF' }}
@@ -557,7 +558,6 @@
                                         data-temperature="{{ $log->temperature }}"
                                         data-humidity="{{ $log->humidity }}"
                                         data-gas-level="{{ $log->gas_level }}"
-                                        data-distance="{{ $log->distance }}"
                                         data-fan-status="{{ $log->relay_status ? 'ON' : 'OFF' }}"
                                         data-start="{{ $intervalStart?->format('Y-m-d\TH:i:s') }}"
                                         data-end="{{ $intervalEnd?->format('Y-m-d\TH:i:s') }}"
@@ -576,7 +576,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td class="monitoring-history-empty" colspan="8">Belum ada riwayat pemantauan untuk tanggal ini.</td>
+                            <td class="monitoring-history-empty" colspan="7">Belum ada riwayat pemantauan untuk tanggal ini.</td>
                         </tr>
                     @endforelse
                 </tbody>
@@ -668,11 +668,6 @@
                         @error('kadar_asap')<p class="monitoring-history-field-error">{{ $message }}</p>@enderror
                     </div>
                     <div class="monitoring-history-field">
-                        <label for="monitoring-history-distance">Jarak (cm)</label>
-                        <input class="monitoring-history-input" id="monitoring-history-distance" name="jarak_pandang" type="number" step="1" min="0" max="200" value="{{ old('jarak_pandang') }}" required>
-                        @error('jarak_pandang')<p class="monitoring-history-field-error">{{ $message }}</p>@enderror
-                    </div>
-                    <div class="monitoring-history-field">
                         <label for="monitoring-history-fan">Status kipas</label>
                         <select class="monitoring-history-select" id="monitoring-history-fan" name="status_kipas" required>
                             <option value="ON" @selected(old('status_kipas') === 'ON')>ON</option>
@@ -709,7 +704,6 @@
                 temperature: document.getElementById('monitoring-history-temperature'),
                 humidity: document.getElementById('monitoring-history-humidity'),
                 smoke: document.getElementById('monitoring-history-smoke'),
-                distance: document.getElementById('monitoring-history-distance'),
                 fan: document.getElementById('monitoring-history-fan'),
             };
 
@@ -779,7 +773,6 @@
                     fields.temperature.value = button.dataset.temperature || '';
                     fields.humidity.value = button.dataset.humidity || '';
                     fields.smoke.value = button.dataset.gasLevel || '';
-                    fields.distance.value = button.dataset.distance || '';
                     fields.fan.value = button.dataset.fanStatus || 'OFF';
                 }
 

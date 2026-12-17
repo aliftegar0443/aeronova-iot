@@ -637,7 +637,7 @@
             let latestStatusOnline = hardwareCard.dataset.isOnline === 'true';
             let lastReportedDeviceName = 'Air Purifier AeroNova v1';
             let lastReportedHardware = 'ESP32-S3 Dev Module (Client Mode)';
-            let lastReportedSensors = 'DHT11 (Suhu & Kelembaban), HC-SR04 (Jarak Pandang), MQ-2 (Gas/Asap), Dual Relay, OLED SSD1306';
+            let lastReportedSensors = 'DHT11 (Suhu & Kelembaban), MQ-2 (Gas/Asap), Dual Relay, OLED SSD1306';
 
             const renderStatus = (timestamp, deviceName, hardware, sensors, statusIsOnline = latestStatusOnline) => {
                 lastReceivedAt = timestamp ? new Date(timestamp) : null;

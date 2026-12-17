@@ -44,6 +44,8 @@ it('renders the latest sensor readings in the telemetry bar', function () {
         ->assertSee('63')
         ->assertSee('1600')
         ->assertSee('ON')
+        ->assertDontSee('Jarak pandang')
+        ->assertDontSee('HC-SR04')
         ->assertSee('Bersihkan Chat')
         ->assertSee('sessionStorage.setItem', false)
         ->assertSee('slice(-6)', false);
@@ -162,12 +164,13 @@ it('explains fan automation and manual control', function () {
 
     expect($response->json('reply'))
         ->toContain('ON')
-        ->toContain('<= 2 cm')
+        ->toContain('suhu mencapai 32 °C')
+        ->toContain('kelembapan mencapai 75%')
         ->toContain('>1500 ppm')
         ->toContain('Kendali Perangkat');
 });
 
-it('reports the latest HC-SR04 reading and gesture trigger status', function () {
+it('does not report removed distance readings in fallback replies', function () {
     fakeUnavailableLocalAiServer();
 
     $this->user->sensorLogs()->create([
@@ -183,8 +186,9 @@ it('reports the latest HC-SR04 reading and gesture trigger status', function () 
         ->assertOk();
 
     expect($response->json('reply'))
-        ->toContain('jarak pandang 2 cm')
-        ->toContain('memenuhi pemicu gesture');
+        ->toContain('Laporan Ringkas Kondisi Perangkat AeroNova v1');
+    expect($response->json('reply'))->not->toContain('jarak pandang')
+        ->and($response->json('reply'))->not->toContain('HC-SR04');
 });
 
 it('describes the AeroNova hardware specifications', function () {
@@ -207,6 +211,7 @@ it('describes the AeroNova hardware specifications', function () {
         ->toContain('ESP32-S3')
         ->toContain('DHT11')
         ->toContain('MySQL');
+    expect($response->json('reply'))->not->toContain('HC-SR04');
 });
 
 it('returns a concise sensor report for greetings and unrelated questions', function () {
@@ -229,8 +234,8 @@ it('returns a concise sensor report for greetings and unrelated questions', func
         ->toContain('- Suhu: 25 °C')
         ->toContain('- Kelembaban: 52%')
         ->toContain('- Gas MQ-2: 400 ppm')
-        ->toContain('- Jarak pandang HC-SR04: 18 cm')
         ->toContain('- Status kipas: OFF');
+    expect($response->json('reply'))->not->toContain('jarak pandang');
 });
 
 it('falls back to a sensor-based reply when LM Studio is unavailable', function () {

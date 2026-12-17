@@ -2110,11 +2110,9 @@
                 const gas = Number(rawGas);
                 const temperature = Number(data.t);
                 const humidity = Number(data.h);
-                const distance = Number(data.d);
                 const hasGas = rawGas !== null && rawGas !== undefined && Number.isFinite(gas);
                 const hasTemperature = data.t !== null && data.t !== undefined && Number.isFinite(temperature);
                 const hasHumidity = data.h !== null && data.h !== undefined && Number.isFinite(humidity);
-                const hasDistance = data.d !== null && data.d !== undefined;
                 const airAlert = hasGas && gas > 1500;
 
                 if (hasGas) {
@@ -2129,11 +2127,6 @@
                     setText('home-humidity-value', `${formatNumber(humidity)}%`);
                     setText('monitor-humidity-value', formatNumber(humidity));
                 }
-                if (hasDistance) {
-                    setText('home-distance-value', `${formatNumber(distance)} cm`);
-                    setText('monitor-distance-value', formatNumber(distance));
-                }
-
                 const healthCard = getElement('home-air-health');
                 if (healthCard) {
                     healthCard.classList.toggle('alert', airAlert);
@@ -2162,11 +2155,6 @@
                             ? ['Normal', '']
                             : ['Lembap', 'info'];
                     setStatus('monitor-humidity-status', humidityStatus[0], humidityStatus[1]);
-                }
-
-                if (hasDistance) {
-                    const distanceAlert = distance > 0 && distance <= 2;
-                    setStatus('monitor-distance-status', distanceAlert ? 'Bahaya' : 'Aman', distanceAlert ? 'danger' : '');
                 }
 
                 updateFanDisplay(Number(data.r) === 1);
